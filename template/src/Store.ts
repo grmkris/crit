@@ -13,6 +13,7 @@ const PageRow = Schema.Struct({
   title: Schema.String,
   description: Schema.String,
   date: Schema.String,
+  tags: Schema.String,
   updated_at: Schema.String,
   links: Schema.Int,
   keep: Schema.Int,
@@ -36,7 +37,7 @@ const openLink = (alias: string) =>
   `${alias}.revoked_at IS NULL AND (${alias}.expires_at IS NULL OR ${alias}.expires_at > ${NOW})`
 /** A page readers can have: not taken down, and not past its expiry. */
 const LIVE = `p.removed_at IS NULL AND (p.expires_at IS NULL OR p.expires_at > ${NOW})`
-const PAGE = `p.slug, p.head_version, p.title, p.description, p.date, p.updated_at, p.keep, p.expires_at, p.visibility,
+const PAGE = `p.slug, p.head_version, p.title, p.description, p.date, p.tags, p.updated_at, p.keep, p.expires_at, p.visibility,
   (SELECT COUNT(*) FROM links l WHERE l.page = p.slug AND ${openLink('l')}) AS links`
 
 export const viewOf = (row: PageRow): PageView => ({
@@ -45,6 +46,7 @@ export const viewOf = (row: PageRow): PageView => ({
   title: row.title,
   description: row.description,
   date: row.date,
+  tags: row.tags === '' ? [] : row.tags.split(','),
   updatedAt: row.updated_at,
   visibility: row.visibility,
   links: row.links,
@@ -151,6 +153,7 @@ export interface NewVersion {
   readonly title: string
   readonly description: string
   readonly date: string
+  readonly tags: ReadonlyArray<string>
   readonly key: string
   readonly now: string
   /** When the page takes itself down unless it is kept; null for never. */
@@ -186,11 +189,11 @@ export const writeVersion = (db: D1Database, version: NewVersion) =>
         ),
       db
         .prepare(
-          `INSERT INTO pages (slug, head_version, title, description, date, created_at, updated_at, removed_at,
+          `INSERT INTO pages (slug, head_version, title, description, date, tags, created_at, updated_at, removed_at,
              expires_at, visibility, visibility_by, visibility_at)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, NULL, ?7, COALESCE(?8, 'team'),
+           VALUES (?1, ?2, ?3, ?4, ?5, ?9, ?6, ?6, NULL, ?7, COALESCE(?8, 'team'),
              CASE WHEN ?8 IS NULL THEN NULL ELSE 'agent' END, CASE WHEN ?8 IS NULL THEN NULL ELSE ?6 END)
-           ON CONFLICT (slug) DO UPDATE SET head_version = ?2, title = ?3, description = ?4, date = ?5,
+           ON CONFLICT (slug) DO UPDATE SET head_version = ?2, title = ?3, description = ?4, date = ?5, tags = ?9,
              updated_at = ?6, removed_at = NULL, expires_at = CASE WHEN pages.keep = 1 THEN NULL ELSE ?7 END,
              visibility = COALESCE(?8, pages.visibility),
              visibility_by = CASE WHEN ?8 IS NULL THEN pages.visibility_by ELSE 'agent' END,
@@ -205,6 +208,7 @@ export const writeVersion = (db: D1Database, version: NewVersion) =>
           version.now,
           version.expiresAt,
           version.visibility ?? null,
+          version.tags.join(','),
         ),
       db
         .prepare('DELETE FROM versions WHERE page = ?1 AND number <= ?2')

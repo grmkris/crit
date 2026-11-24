@@ -8,6 +8,7 @@ for (const page of pages) {
   const shared = page.links > 0 ? `shared (${page.links})` : '-'
   const life = page.keep ? 'kept' : page.expiresAt === null ? '-' : `until ${page.expiresAt.slice(0, 10)}`
   const date = page.date === '' ? '-' : page.date
-  console.log([page.slug, `v${page.version}`, date, page.visibility, shared, life, page.title].join('\t'))
+  const tags = page.tags.length === 0 ? '-' : page.tags.join(',')
+  console.log([page.slug, `v${page.version}`, date, page.visibility, shared, life, tags, page.title].join('\t'))
 }
 if (pages.length === 0) console.log('No pages yet.')

@@ -55,6 +55,7 @@ export const PageView = Schema.Struct({
   title: Schema.String,
   description: Schema.String,
   date: Schema.String,
+  tags: Schema.Array(Schema.String),
   updatedAt: Schema.String,
   visibility: Visibility,
   /** How many share links open the page now. */

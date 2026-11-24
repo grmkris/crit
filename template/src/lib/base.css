@@ -158,3 +158,29 @@ form.inline {
   color: var(--bg);
   font-size: 0.85em;
 }
+.tags-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.75rem 0 1rem;
+}
+.tag-filter,
+.tag {
+  display: inline-block;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 0.82em;
+}
+.tag-filter.active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg);
+}
+.tag {
+  margin-left: 0.25rem;
+  padding: 0.02rem 0.45rem;
+}

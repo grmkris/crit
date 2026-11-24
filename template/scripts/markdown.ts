@@ -9,6 +9,7 @@
  */
 import { render as drawDiagram } from 'pele'
 import { escapeHtml } from '../src/Html.ts'
+import { parseTags } from '../src/Meta.ts'
 
 const unescapeHtml = (text: string): string =>
   text.replaceAll('&quot;', '"').replaceAll('&gt;', '>').replaceAll('&lt;', '<').replaceAll('&amp;', '&')
@@ -49,7 +50,49 @@ export interface RenderedMarkdown {
   readonly title: string | undefined
   /** The first paragraph's text, for the index. */
   readonly description: string
+  /** YYYY-MM-DD from frontmatter, if present. */
+  readonly date?: string | undefined
+  /** Normalized tags from frontmatter, if present. */
+  readonly tags?: ReadonlyArray<string> | undefined
   readonly body: string
+}
+
+interface Frontmatter {
+  readonly title: string | undefined
+  readonly description: string | undefined
+  readonly date: string | undefined
+  readonly tags: ReadonlyArray<string>
+  readonly body: string
+}
+
+const unquote = (value: string): string => {
+  const trimmed = value.trim()
+  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+    return trimmed.slice(1, -1).trim()
+  }
+  return trimmed
+}
+
+/** Reads optional leading YAML frontmatter (`title`, `description`, `date`, `tag`, `tags`) and strips it from the body. */
+export const splitFrontmatter = (source: string): Frontmatter => {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(source)
+  if (match === null) return { title: undefined, description: undefined, date: undefined, tags: [], body: source }
+  let title: string | undefined
+  let description: string | undefined
+  let date: string | undefined
+  const rawTags: Array<string> = []
+  for (const line of (match[1] ?? '').split(/\r?\n/u)) {
+    const field = /^([a-z]+)\s*:\s*(.*)$/iu.exec(line.trim())
+    if (field === null) continue
+    const key = (field[1] ?? '').toLowerCase()
+    const value = unquote(field[2] ?? '')
+    if (value === '') continue
+    if (key === 'title') title = value
+    else if (key === 'description') description = value
+    else if (key === 'date' && /^\d{4}-\d{2}-\d{2}$/u.test(value)) date = value
+    else if (key === 'tag' || key === 'tags') rawTags.push(value.replace(/^\[|\]$/gu, ''))
+  }
+  return { title, description, date, tags: parseTags(rawTags.join(',')), body: source.slice(match[0].length) }
 }
 
 /** A Mermaid fence as inline SVG; one pele cannot draw stays readable as its source. */
@@ -131,21 +174,28 @@ export const renderMarkdown = (
   options: MarkdownOptions,
   parse: Parse = Bun.markdown.render,
 ): RenderedMarkdown => {
-  const seen: Seen = { title: undefined, description: '' }
-  const body = parse(source, blocks(options, reviewIds(), seen), { headings: { ids: true } })
-  return { title: seen.title, description: seen.description, body }
+  const front = splitFrontmatter(source)
+  const seen: Seen = { title: front.title, description: front.description ?? '' }
+  const body = parse(front.body, blocks(options, reviewIds(), seen), { headings: { ids: true } })
+  return { title: seen.title, description: seen.description, date: front.date, tags: front.tags, body }
 }
 
 export interface PageFrame {
   readonly fallbackTitle: string
   /** YYYY-MM-DD, for the index. */
   readonly date: string
+  /** Optional tags merged with any frontmatter tags. */
+  readonly tags?: ReadonlyArray<string> | undefined
   /** Where the page came from, as plain text; empty for none. */
   readonly source: string
 }
 
-/** The whole page around a rendered document: the site's look, comments on, and the three tags the index reads. */
-export const markdownPage = (rendered: RenderedMarkdown, frame: PageFrame): string => `<!doctype html>
+/** The whole page around a rendered document: the site's look, comments on, and the tags the index reads. */
+export const markdownPage = (rendered: RenderedMarkdown, frame: PageFrame): string => {
+  const date = rendered.date ?? frame.date
+  const tags = parseTags([...(rendered.tags ?? []), ...(frame.tags ?? [])].join(','))
+  const tagsMeta = tags.length === 0 ? '' : `\n    <meta name="tags" content="${escapeHtml(tags.join(', '))}" />`
+  return `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -153,7 +203,7 @@ export const markdownPage = (rendered: RenderedMarkdown, frame: PageFrame): stri
     <meta name="robots" content="noindex" />
     <title>${escapeHtml(rendered.title ?? frame.fallbackTitle)}</title>
     <meta name="description" content="${escapeHtml(rendered.description)}" />
-    <meta name="date" content="${escapeHtml(frame.date)}" />
+    <meta name="date" content="${escapeHtml(date)}" />${tagsMeta}
     <link rel="stylesheet" href="/lib/base.css" />
     <script src="/lib/comments.js" defer></script>
   </head>
@@ -163,3 +213,4 @@ ${rendered.body}${frame.source === '' ? '' : `<footer>${escapeHtml(frame.source)
   </body>
 </html>
 `
+}

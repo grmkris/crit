@@ -94,7 +94,8 @@ const pagesList = Effect.fn('crit.mcp.pagesList')(function* (env: Env) {
   return pages
     .map((page) => {
       const life = page.keep ? 'kept' : page.expiresAt === null ? 'no expiry' : `expires ${page.expiresAt.slice(0, 10)}`
-      return `- ${page.slug}: "${page.title}", version ${page.version}, ${page.visibility}, ${page.links} share links, ${life}`
+      const tags = page.tags.length === 0 ? '' : `, [${page.tags.join(', ')}]`
+      return `- ${page.slug}: "${page.title}", version ${page.version}, ${page.visibility}, ${page.links} share links, ${life}${tags}`
     })
     .join('\n')
 })

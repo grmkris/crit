@@ -84,6 +84,7 @@ const team = Effect.fn('crit.team')(function* (request: Request, env: Env, url: 
     return indexPage(env.TITLE, env.LEAD, pages, {
       publicPages: env.PUBLIC_PAGES === 'on',
       sharing: env.OUTSIDERS !== 'none',
+      activeTag: url.searchParams.get('tag')?.trim().toLowerCase() || undefined,
     })
   }
   const address = addressOf(url.pathname)

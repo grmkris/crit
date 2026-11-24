@@ -96,7 +96,7 @@ afterAll(destroy(Stack), { timeout: 60_000 })
 const bytes = (value: string) => new TextEncoder().encode(value)
 const film = new Uint8Array(1000).map((_, index) => index % 251)
 const html = `<!doctype html><title>Spike &amp; film</title><meta name="description" content="A film to review.">
-<meta name="date" content="2026-11-13"><h1>Spike</h1><video src="media/film.mp4"></video>`
+<meta name="date" content="2026-11-13"><meta name="tags" content="kris.gg, lab"><h1>Spike</h1><video src="media/film.mp4"></video>`
 const files: ReadonlyArray<PageFile> = [
   { path: 'index.html', bytes: bytes(html), contentType: 'text/html; charset=utf-8' },
   { path: 'media/film.mp4', bytes: film, contentType: 'video/mp4' },
@@ -164,10 +164,10 @@ const sharing = async (to: Instance) => {
   expect(await status(link, { headers: { 'if-match': '"something-else"' } })).toBe(412)
   expect(await status(link, { method: 'HEAD' })).toBe(200)
 
-  const folder = await get(link.replace(/\/$/u, ''))
+  const folder = await get(`${link.replace(/\/$/u, '')}?backdrop=refract`)
   expect(folder.status).toBe(301)
-  expect(folder.headers.get('location')).toBe(new URL(link).pathname)
-  expect((await get(`${link}notes`)).headers.get('location')).toBe(`${new URL(link).pathname}notes/`)
+  expect(folder.headers.get('location')).toBe(`${new URL(link).pathname}?backdrop=refract`)
+  expect((await get(`${link}notes?tab=2`)).headers.get('location')).toBe(`${new URL(link).pathname}notes/?tab=2`)
   expect(await status(`${link}notes/`)).toBe(200)
   expect(await status(`${link}missing.png`)).toBe(404)
 
@@ -188,6 +188,11 @@ const addresses = async (to: Instance, member: Record<string, string>, link: str
   expect(listing).toContain('Spike &amp; film')
   expect(listing).toContain('1 share link')
   expect(listing).toContain('team only')
+  expect(listing).toContain('href="/?tag=kris.gg"')
+  const filtered = await (await get(`${to.url}/?tag=kris.gg`, member)).text()
+  expect(filtered).toContain('Spike &amp; film')
+  const emptyFilter = await (await get(`${to.url}/?tag=none`, member)).text()
+  expect(emptyFilter).not.toContain('Spike &amp; film')
   expect(await status(`${to.url}/spike/`, { headers: member })).toBe(200)
   expect(await status(`${to.url}/spike/media/film.mp4`, { headers: { ...member, range: 'bytes=0-9' } })).toBe(206)
   expect(await status(`${to.url}/spike`, { headers: member })).toBe(301)

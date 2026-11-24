@@ -47,11 +47,12 @@ export const servePage = Effect.fn('crit.serve.page')(function* (
   address: Address,
   base: string,
 ) {
-  if (address.path === undefined) return redirect(base)
+  const { search } = new URL(request.url)
+  if (address.path === undefined) return redirect(base + search)
   const manifest = yield* manifestOf(env.DB, page.slug, page.version)
   if (Option.isNone(manifest)) return notFound()
   const found = resolve(manifest.value, address.path)
-  if (found.kind === 'slash') return redirect(base + found.path)
+  if (found.kind === 'slash') return redirect(base + found.path + search)
   if (found.kind === 'missing') return notFound()
   return yield* fileOf(request, env, found.entry)
 })

@@ -32,6 +32,8 @@ export interface IndexOptions {
   readonly publicPages: boolean
   /** Share links exist (`outsiders` is not `none`). */
   readonly sharing: boolean
+  /** Optional active tag filter (`?tag=...`). */
+  readonly activeTag?: string | undefined
 }
 
 /** One plain form with one button: it works without any script, and the browser sends its Origin with it. */
@@ -59,9 +61,29 @@ const controls = (page: PageView, options: IndexOptions): string => {
   return parts.filter((part) => part !== '').join(' ')
 }
 
+const tagPills = (tags: ReadonlyArray<string>): string =>
+  tags.length === 0
+    ? ''
+    : ` ${tags.map((tag) => `<a class="tag" href="/?tag=${encodeURIComponent(tag)}">${escapeHtml(tag)}</a>`).join(' ')}`
+
+const tagNav = (pages: ReadonlyArray<PageView>, activeTag: string | undefined): string => {
+  const counts = new Map<string, number>()
+  for (const page of pages) {
+    for (const tag of page.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+  }
+  if (counts.size === 0) return ''
+  const sorted = [...counts.entries()].toSorted((a, b) => a[0].localeCompare(b[0]))
+  const all = `<a class="tag-filter${activeTag === undefined ? ' active' : ''}" href="/">All (${pages.length})</a>`
+  const items = sorted.map(
+    ([tag, count]) =>
+      `<a class="tag-filter${activeTag === tag ? ' active' : ''}" href="/?tag=${encodeURIComponent(tag)}">${escapeHtml(tag)} (${count})</a>`,
+  )
+  return `      <nav class="tags-nav" aria-label="Filter by tag">${[all, ...items].join(' ')}</nav>\n`
+}
+
 const row = (page: PageView, options: IndexOptions) => `        <li class="card">
           <a href="/${page.slug}/"><strong>${escapeHtml(page.title)}</strong></a>
-          ${page.date === '' ? '' : `<span class="muted">${escapeHtml(page.date)}</span>`}
+          ${page.date === '' ? '' : `<span class="muted">${escapeHtml(page.date)}</span>`}${tagPills(page.tags)}
           ${page.description === '' ? '' : `<p>${escapeHtml(page.description)}</p>`}
           <p class="controls">${controls(page, options)}</p>
         </li>`
@@ -71,18 +93,21 @@ export const indexPage = (
   lead: string,
   pages: ReadonlyArray<PageView>,
   options: IndexOptions,
-): Response =>
-  html(
+): Response => {
+  const active = options.activeTag === undefined || options.activeTag === '' ? undefined : options.activeTag
+  const shown = active === undefined ? pages : pages.filter((page) => page.tags.includes(active))
+  return html(
     shell(
       title,
       `      <h1>${escapeHtml(title)}</h1>
       <p class="lead">${escapeHtml(lead)}</p>
-      <ul class="pages">
-${pages.map((page) => row(page, options)).join('\n')}
+${tagNav(pages, active)}      <ul class="pages">
+${shown.map((page) => row(page, options)).join('\n')}
       </ul>`,
     ),
     200,
   )
+}
 
 /** A new share link, shown this once: only its hash is kept. */
 export const linkPage = (slug: string, url: string, expiresAt: string | null): Response =>

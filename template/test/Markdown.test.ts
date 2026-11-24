@@ -12,6 +12,7 @@ import {
   renderMarkdown,
   reviewIds,
   shortHash,
+  splitFrontmatter,
 } from '../scripts/markdown.ts'
 import { pageFilesOf } from '../scripts/pagefiles.ts'
 
@@ -80,19 +81,37 @@ describe('rendering', () => {
     )
   })
 
-  it('wraps a page with the three tags the index reads and the comments script', () => {
+  it('wraps a page with the tags the index reads and the comments script', () => {
     const page = markdownPage(
-      { title: 'A & B', description: 'One "line".', body: '<p>x</p>\n' },
-      { fallbackTitle: 'plan', date: '2026-11-13', source: 'From a/b · plan.md at 1234abcd' },
+      { title: 'A & B', description: 'One "line".', tags: ['research'], body: '<p>x</p>\n' },
+      { fallbackTitle: 'plan', date: '2026-11-13', tags: ['notes'], source: 'From a/b · plan.md at 1234abcd' },
     )
     expect(page).toContain('<title>A &amp; B</title>')
     expect(page).toContain('<meta name="description" content="One &quot;line&quot;." />')
     expect(page).toContain('<meta name="date" content="2026-11-13" />')
+    expect(page).toContain('<meta name="tags" content="research, notes" />')
     expect(page).toContain('<script src="/lib/comments.js" defer></script>')
     expect(page).toContain('<footer>From a/b · plan.md at 1234abcd</footer>')
     expect(
       markdownPage({ title: undefined, description: '', body: '' }, { fallbackTitle: 'plan', date: '', source: '' }),
     ).toContain('<title>plan</title>')
+  })
+
+  it('parses optional YAML frontmatter for title, description, date and tags and strips it from the body', () => {
+    const md = `---
+title: "Personal Note"
+description: Short summary.
+date: 2026-11-24
+tags: [Notes, kris.gg]
+---
+# Ignored H1
+Body text.`
+    const front = splitFrontmatter(md)
+    expect(front.title).toBe('Personal Note')
+    expect(front.description).toBe('Short summary.')
+    expect(front.date).toBe('2026-11-24')
+    expect(front.tags).toEqual(['notes', 'kris.gg'])
+    expect(front.body).toBe('# Ignored H1\nBody text.')
   })
 })
 

@@ -19,6 +19,8 @@ import { markdownPage, type Parse, renderMarkdown } from './markdown.ts'
 export interface BundleOptions {
   /** YYYY-MM-DD: the date rendered pages carry for the index. */
   readonly today: string
+  /** Optional extra tags attached to rendered Markdown pages. */
+  readonly tags?: ReadonlyArray<string> | undefined
   /** The Markdown parser; Bun's when absent (scripts/markdown.ts). */
   readonly parse?: Parse
 }
@@ -116,6 +118,7 @@ const pageOf = (bundle: Bundle, source: Source, options: BundleOptions): PageFil
   const html = markdownPage(rendered, {
     fallbackTitle: path.basename(source.file, '.md'),
     date: options.today,
+    tags: options.tags,
     source: sourceLine(bundle.repo, repoPath),
   })
   return { path: source.out, bytes: text(html), contentType: htmlType }

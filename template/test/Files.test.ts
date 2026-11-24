@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { addressOf, answerFor, etagOf, rangeOf, resolve, sharedAddressOf } from '../src/Files.ts'
-import { metaFrom } from '../src/Meta.ts'
+import { metaFrom, parseTags } from '../src/Meta.ts'
 import type { ManifestEntry } from '../src/Model.ts'
 
 const entry = (path: string, size = 1000): ManifestEntry => ({
@@ -93,9 +93,14 @@ describe('what a request gets for a file', () => {
 })
 
 describe('the index line of a page', () => {
-  it('reads the title, description and date, whatever the attribute order', () => {
-    const html = `<title>A &amp; B</title><meta content="Two &lt;things&gt;" name="description"><meta name='date' content='2026-11-13'>`
-    expect(metaFrom(html, 'spike')).toEqual({ title: 'A & B', description: 'Two <things>', date: '2026-11-13' })
+  it('reads the title, description, date and tags, whatever the attribute order', () => {
+    const html = `<title>A &amp; B</title><meta content="Two &lt;things&gt;" name="description"><meta name='date' content='2026-11-13'><meta name="tags" content="Kris.gg, Research, kris.gg">`
+    expect(metaFrom(html, 'spike')).toEqual({
+      title: 'A & B',
+      description: 'Two <things>',
+      date: '2026-11-13',
+      tags: ['kris.gg', 'research'],
+    })
   })
 
   it('falls back to the name and drops a date that is not one', () => {
@@ -103,6 +108,8 @@ describe('the index line of a page', () => {
       title: 'spike',
       description: '',
       date: '',
+      tags: [],
     })
+    expect(parseTags(' a, B , , c/d , 1, 2, 3, 4, 5, 6 ')).toEqual(['a', 'b', 'c-d', '1', '2', '3', '4', '5'])
   })
 })
