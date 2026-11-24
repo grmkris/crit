@@ -73,26 +73,34 @@ const unquote = (value: string): string => {
   return trimmed
 }
 
+const frontmatterFields = (block: string): ReadonlyMap<string, ReadonlyArray<string>> => {
+  const fields = new Map<string, Array<string>>()
+  for (const line of block.split(/\r?\n/u)) {
+    const field = /^([a-z]+)\s*:\s*(.*)$/iu.exec(line.trim())
+    const value = field === null ? '' : unquote(field[2] ?? '')
+    if (field === null || value === '') continue
+    const key = (field[1] ?? '').toLowerCase()
+    const list = fields.get(key) ?? []
+    list.push(value)
+    fields.set(key, list)
+  }
+  return fields
+}
+
 /** Reads optional leading YAML frontmatter (`title`, `description`, `date`, `tag`, `tags`) and strips it from the body. */
 export const splitFrontmatter = (source: string): Frontmatter => {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(source)
   if (match === null) return { title: undefined, description: undefined, date: undefined, tags: [], body: source }
-  let title: string | undefined
-  let description: string | undefined
-  let date: string | undefined
-  const rawTags: Array<string> = []
-  for (const line of (match[1] ?? '').split(/\r?\n/u)) {
-    const field = /^([a-z]+)\s*:\s*(.*)$/iu.exec(line.trim())
-    if (field === null) continue
-    const key = (field[1] ?? '').toLowerCase()
-    const value = unquote(field[2] ?? '')
-    if (value === '') continue
-    if (key === 'title') title = value
-    else if (key === 'description') description = value
-    else if (key === 'date' && /^\d{4}-\d{2}-\d{2}$/u.test(value)) date = value
-    else if (key === 'tag' || key === 'tags') rawTags.push(value.replace(/^\[|\]$/gu, ''))
+  const fields = frontmatterFields(match[1] ?? '')
+  const rawDate = fields.get('date')?.at(-1)
+  const rawTags = [...(fields.get('tag') ?? []), ...(fields.get('tags') ?? [])].map((v) => v.replace(/^\[|\]$/gu, ''))
+  return {
+    title: fields.get('title')?.at(-1),
+    description: fields.get('description')?.at(-1),
+    date: rawDate !== undefined && /^\d{4}-\d{2}-\d{2}$/u.test(rawDate) ? rawDate : undefined,
+    tags: parseTags(rawTags.join(',')),
+    body: source.slice(match[0].length),
   }
-  return { title, description, date, tags: parseTags(rawTags.join(',')), body: source.slice(match[0].length) }
 }
 
 /** A Mermaid fence as inline SVG; one pele cannot draw stays readable as its source. */
