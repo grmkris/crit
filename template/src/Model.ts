@@ -60,6 +60,8 @@ export const PageView = Schema.Struct({
   visibility: Visibility,
   /** How many share links open the page now. */
   links: Schema.Int,
+  /** Whether a partner password is active on `/<slug>/`. */
+  hasPassword: Schema.Boolean,
   /** Kept pages never expire. */
   keep: Schema.Boolean,
   /** When the page takes itself down, if the site has an expiry and the page is not kept. */
@@ -87,6 +89,15 @@ export const LinksResponse = Schema.Struct({ links: Schema.Array(LinkView) })
 export const VisibilityRequest = Schema.Struct({ visibility: Visibility })
 export const KeepRequest = Schema.Struct({ keep: Schema.Boolean })
 export const KeepResponse = Schema.Struct({ page: PageView })
+export const PasswordRequest = Schema.Struct({
+  password: Schema.String.check(Schema.isMinLength(4), Schema.isMaxLength(128)),
+  days: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(3650))),
+})
+export const PasswordResponse = Schema.Struct({
+  hasPassword: Schema.Boolean,
+  version: Schema.Int,
+  expiresAt: Schema.NullOr(Schema.String),
+})
 /** One clean-up run: pages that expired, and files no version uses any more. */
 export const SweepResponse = Schema.Struct({ expired: Schema.Int, blobs: Schema.Int })
 export const RevokeResponse = Schema.Struct({ revoked: Schema.Int })

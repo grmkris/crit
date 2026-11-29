@@ -35,11 +35,12 @@ Ask the owner four things:
 
 ## Choose the mode
 
-| Mode                   | Config                                                                      | What you get                                                         | Needs                                             |
-| ---------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------- |
-| Domain and Access      | `domain` set, `access.kind: 'cloudflare'`                                   | `team.<domain>`: private pages behind an emailed code, plus the rest | A zone in the account; Zero Trust; token rights   |
-| workers.dev and Access | `domain: undefined`, `access.kind: 'cloudflare'` with `workersDevSubdomain` | The same on the Worker's workers.dev name                            | Zero Trust; token rights                          |
-| No team side           | `access.kind: 'none'`                                                       | Public pages, share links, the API and `/mcp`; no index, no sign-in  | Nothing more. Works on workers.dev with no domain |
+| Mode                   | Config                                                                      | What you get                                                                    | Needs                                                      |
+| ---------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Built-in 3-tier auth   | `access.kind: 'builtin'`, optional `emailFrom` & `storage: 'd1'`            | Team email code / password + per-page partner password + public `/p/…`; zero ZT | Workers + D1 (R2 optional; Email Sending optional for OTP) |
+| Domain and Access      | `domain` set, `access.kind: 'cloudflare'`                                   | `team.<domain>`: private pages behind an emailed code, plus the rest            | A zone in the account; Zero Trust; token rights            |
+| workers.dev and Access | `domain: undefined`, `access.kind: 'cloudflare'` with `workersDevSubdomain` | The same on the Worker's workers.dev name                                       | Zero Trust; token rights                                   |
+| No team side           | `access.kind: 'none'`                                                       | Public pages, share links, the API and `/mcp`; no index, no sign-in             | Nothing more. Works on workers.dev with no domain          |
 
 The host sits one level below the zone (`team.example.com`), so Cloudflare's free certificate covers it.
 

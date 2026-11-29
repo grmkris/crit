@@ -10,9 +10,10 @@
  * publish says `allowSecrets`, which the version then records.
  */
 import { Effect, Option, Schema } from 'effect'
+import { readBlobText, writeBlob } from './Blobs.ts'
 import type { Env } from './Env.ts'
 import { deniedPath, flagsOf, scanBytes } from './Guards.ts'
-import { attempt, bodyOf, json, type Refused, refuse, Unavailable } from './Http.ts'
+import { attempt, bodyOf, json, type Refused, refuse, type Unavailable } from './Http.ts'
 import { metaFrom } from './Meta.ts'
 import {
   IdempotencyKey,
@@ -60,19 +61,6 @@ export const plan = Effect.fn('crit.publish.plan')(function* (request: Request, 
   return json({ missing: yield* missingBlobs(env.DB, hashes, yield* nowIso) })
 })
 
-/** R2 compares the body with the hash we name and rejects a mismatch, so a stored blob always is what its key says. */
-const store = (env: Env, sha: string, body: ReadableStream | Uint8Array<ArrayBuffer>) =>
-  Effect.tryPromise({
-    try: () => env.BLOBS.put(`blobs/${sha}`, body, { sha256: sha }),
-    catch: (cause) => new Unavailable({ cause }),
-  }).pipe(
-    Effect.catchTag('Unavailable', (failure): Effect.Effect<never, Refused | Unavailable> =>
-      /sha-?256|checksum|digest|hash/iu.test(String(failure.cause))
-        ? refuse(400, 'hash_mismatch')
-        : Effect.fail(failure),
-    ),
-  )
-
 /** Stores a file already in memory: read for secrets, then kept under its hash. */
 export const storeBytes = Effect.fn('crit.publish.bytes')(function* (
   env: Env,
@@ -80,8 +68,8 @@ export const storeBytes = Effect.fn('crit.publish.bytes')(function* (
   bytes: Uint8Array<ArrayBuffer>,
 ) {
   const flags = flagsOf(bytes)
-  const object = yield* store(env, sha, bytes)
-  yield* recordBlob(env.DB, sha, object.size, yield* nowIso, flags.length === 0 ? null : flags.join(', '))
+  const size = yield* writeBlob(env, sha, bytes)
+  yield* recordBlob(env.DB, sha, size, yield* nowIso, flags.length === 0 ? null : flags.join(', '))
 })
 
 export const putBlob = Effect.fn('crit.publish.blob')(function* (request: Request, env: Env, sha: string) {
@@ -90,12 +78,12 @@ export const putBlob = Effect.fn('crit.publish.blob')(function* (request: Reques
   if (!Number.isInteger(length) || length < 0) return yield* refuse(411, 'length_required')
   if (length > maxFileBytes) return yield* refuse(413, 'file_too_large')
   if (length <= scanBytes) {
-    // Small enough to hold: it is read once for secrets on its way to R2.
+    // Small enough to hold: it is read once for secrets on its way to storage.
     yield* storeBytes(env, sha, new Uint8Array(yield* attempt(() => request.arrayBuffer())))
   } else {
     // A large file (a film, an archive) is streamed and not read.
-    const object = yield* store(env, sha, request.body ?? new Blob([]).stream())
-    yield* recordBlob(env.DB, sha, object.size, yield* nowIso, null)
+    const size = yield* writeBlob(env, sha, request.body ?? new Blob([]).stream())
+    yield* recordBlob(env.DB, sha, size, yield* nowIso, null)
   }
   return json({ stored: sha }, 201)
 })
@@ -104,10 +92,7 @@ export const putBlob = Effect.fn('crit.publish.blob')(function* (request: Reques
 const metaOf = Effect.fn('crit.publish.meta')(function* (env: Env, slug: string, manifest: Manifest) {
   const index = manifest.find((entry) => entry.path === 'index.html')
   if (index === undefined) return metaFrom('', slug)
-  const object = yield* attempt(() =>
-    env.BLOBS.get(`blobs/${index.sha256}`, { range: { offset: 0, length: Math.min(index.size, 262_144) } }),
-  )
-  return metaFrom(object === null ? '' : yield* attempt(() => object.text()), slug)
+  return metaFrom(yield* readBlobText(env, index.sha256, Math.min(index.size, 262_144)), slug)
 })
 
 /** Refuses a manifest with files that looked like they hold a secret when they were uploaded. */

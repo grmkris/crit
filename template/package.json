@@ -5,6 +5,7 @@
   "scripts": {
     "publish": "bun scripts/publish.ts",
     "share": "bun scripts/share.ts",
+    "password": "bun scripts/password.ts",
     "visibility": "bun scripts/visibility.ts",
     "pages": "bun scripts/pages.ts",
     "comments": "bun scripts/comments.ts",
@@ -13,7 +14,7 @@
     "build:client": "bun scripts/build-client.ts",
     "typecheck": "tsc --noEmit",
     "test:unit": "vitest run --exclude \"**/*.native.test.ts\"",
-    "test:native": "ALCHEMY_TEST_DEV=1 bun test test/Journey.native.test.ts"
+    "test:native": "ALCHEMY_TEST_DEV=1 bun test test/Journey.native.test.ts test/BuiltinAuth.native.test.ts"
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.85",

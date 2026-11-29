@@ -31,3 +31,16 @@ export const randomId = (): string => crypto.randomUUID()
 /** A share link's public name: 16 hex characters. */
 export const randomLinkId = (): string =>
   Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+
+/** Decodes an unpadded base64url string into bytes, or undefined on bad input. */
+export const fromBase64Url = (text: string): Uint8Array<ArrayBuffer> | undefined => {
+  const padded = text
+    .replaceAll('-', '+')
+    .replaceAll('_', '/')
+    .padEnd(Math.ceil(text.length / 4) * 4, '=')
+  try {
+    return Uint8Array.from(atob(padded), (char) => char.charCodeAt(0))
+  } catch {
+    return undefined
+  }
+}

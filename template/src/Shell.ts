@@ -32,6 +32,8 @@ export interface IndexOptions {
   readonly publicPages: boolean
   /** Share links exist (`outsiders` is not `none`). */
   readonly sharing: boolean
+  /** Built-in auth is active: show partner-password controls and sign-out button. */
+  readonly builtinAuth?: boolean
   /** Optional active tag filter (`?tag=...`). */
   readonly activeTag?: string | undefined
 }
@@ -41,6 +43,11 @@ const button = (action: string, label: string, hidden: Readonly<Record<string, s
   `<form method="post" action="${escapeHtml(action)}" class="inline">${Object.entries(hidden)
     .map(([name, value]) => `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}" />`)
     .join('')}<button type="submit">${escapeHtml(label)}</button></form>`
+
+const passwordControl = (base: string, hasPassword: boolean): string =>
+  hasPassword
+    ? `<span class="badge">partner password</span> ${button(`${base}/password/clear`, 'Remove password')}`
+    : `<form method="post" action="${escapeHtml(`${base}/password`)}" class="inline"><input type="password" name="password" minlength="4" maxlength="128" required placeholder="Partner password" style="width:140px;padding:3px 7px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--ink);font:inherit" /> <button type="submit">Set password</button></form>`
 
 const controls = (page: PageView, options: IndexOptions): string => {
   const base = `/_crit/pages/${page.slug}`
@@ -54,6 +61,7 @@ const controls = (page: PageView, options: IndexOptions): string => {
       : options.publicPages
         ? button(`${base}/visibility`, 'Make public', { visibility: 'public' })
         : '',
+    options.builtinAuth === true ? passwordControl(base, page.hasPassword) : '',
     options.sharing ? button(`${base}/links`, 'New share link') : '',
     page.links > 0 ? `<span class="muted">${page.links} share link${page.links === 1 ? '' : 's'}</span>` : '',
     page.links > 0 ? button(`${base}/links/revoke`, 'Revoke links') : '',
@@ -96,10 +104,11 @@ export const indexPage = (
 ): Response => {
   const active = options.activeTag === undefined || options.activeTag === '' ? undefined : options.activeTag
   const shown = active === undefined ? pages : pages.filter((page) => page.tags.includes(active))
+  const signOut = options.builtinAuth === true ? ` ${button('/_crit/logout', 'Sign out')}` : ''
   return html(
     shell(
       title,
-      `      <h1>${escapeHtml(title)}</h1>
+      `      <h1>${escapeHtml(title)}${signOut}</h1>
       <p class="lead">${escapeHtml(lead)}</p>
 ${tagNav(pages, active)}      <ul class="pages">
 ${shown.map((page) => row(page, options)).join('\n')}

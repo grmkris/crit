@@ -34,6 +34,9 @@ Run every command as `bun run --cwd <this folder> <command>`.
 
 A page is the team's until someone opens it. There are two ways, and both make it public:
 
+- **A partner password:** `password <slug> <passphrase> [--days 30]` protects `/<slug>/` with a page-scoped password
+  (so partners open a clean URL without seeing `/` or other team pages); `password <slug> --clear` removes it and
+  instantly invalidates existing partner sessions.
 - **A share link:** `share <slug>` prints a link that opens that one page without signing in, and the link's id.
   `--days 7` makes a link that ends, `--list` shows the ids of the links that work, `--revoke <id>` stops one link
   and `--revoke` alone stops every link of the page. The link is shown once.

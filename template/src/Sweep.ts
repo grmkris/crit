@@ -7,6 +7,8 @@
  * Each run does a bounded amount, so it fits a Worker's limits; what is left waits for the next run.
  */
 import { Effect, Schema } from 'effect'
+import { pruneAuthTables } from './AuthStore.ts'
+import { dropBlobKeys } from './Blobs.ts'
 import type { Env } from './Env.ts'
 import { attempt, mustDecode } from './Http.ts'
 import { KEPT_VERSIONS } from './Store.ts'
@@ -64,7 +66,7 @@ const dropBlobs = Effect.fn('crit.sweep.blobs')(function* (env: Env, before: str
   for (let batch = 0; batch < BATCHES_PER_RUN; batch++) {
     const unused = yield* unusedBlobs(env.DB, before)
     if (unused.length === 0) break
-    yield* attempt(() => env.BLOBS.delete(unused.map((sha) => `blobs/${sha}`)))
+    yield* dropBlobKeys(env, unused)
     yield* attempt(() =>
       env.DB.prepare('DELETE FROM blobs WHERE sha256 IN (SELECT value FROM json_each(?1))')
         .bind(JSON.stringify(unused))
@@ -79,5 +81,6 @@ const dropBlobs = Effect.fn('crit.sweep.blobs')(function* (env: Env, before: str
 export const sweep = Effect.fn('crit.sweep')(function* (env: Env) {
   const expired = yield* expirePages(env.DB, yield* nowIso)
   const blobs = yield* dropBlobs(env, yield* hoursAgo(amountOf(env.BLOB_GRACE_HOURS, 24)))
+  yield* pruneAuthTables(env.DB, yield* hoursAgo(1))
   return { expired, blobs }
 })

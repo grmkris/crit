@@ -1,7 +1,8 @@
 /** The bindings the Worker gets from stack.ts. */
 export interface Env {
   readonly DB: D1Database
-  readonly BLOBS: R2Bucket
+  /** Optional R2 bucket; when omitted (`storage: 'd1'`), Blobs.ts stores 512 KiB chunks in D1 `blob_chunks`. */
+  readonly BLOBS?: R2Bucket
   readonly TITLE: string
   readonly LEAD: string
   /** What a visitor (by a share link, or on a public page) may do: `none`, `view` or `comment`. */
@@ -27,7 +28,34 @@ export interface Env {
   readonly BLOB_GRACE_HOURS?: string
   /** The secret the agents' API and `/mcp` accept as a bearer token. */
   readonly PUBLISH_TOKEN?: string
+  /** Set to `builtin` when the Worker runs its own 3-tier session auth instead of Cloudflare Zero Trust Access. */
+  readonly AUTH_MODE?: string
+  /** JSON array of lowercase team emails allowed to sign in under `AUTH_MODE=builtin`. */
+  readonly TEAM_EMAILS?: string
+  /** Optional shared team passphrase for `AUTH_MODE=builtin`. */
+  readonly TEAM_PASSWORD?: string
+  /** Optional dedicated HMAC key for signing session cookies (falls back to PUBLISH_TOKEN). */
+  readonly SESSION_SECRET?: string
+  /** Session cookie lifetime in days under `AUTH_MODE=builtin`. Default 30. */
+  readonly SESSION_DAYS?: string
+  /** Cloudflare Email Sending binding used to deliver 6-digit login codes. */
+  readonly AUTH_EMAIL?: SendEmail
+  /** Verified sender address for 6-digit login codes (e.g. `noreply@poblo.eu`). */
+  readonly AUTH_EMAIL_FROM?: string
 }
 
-/** Whether this site has a team side: both Access values are set. */
-export const hasTeam = (env: Env): boolean => (env.ACCESS_AUD ?? '') !== '' && (env.ACCESS_TEAM ?? '') !== ''
+/** Whether this site uses Cloudflare Zero Trust Access. */
+const hasCloudflareAccess = (env: Env): boolean => (env.ACCESS_AUD ?? '') !== '' && (env.ACCESS_TEAM ?? '') !== ''
+
+/** Whether this site uses crit's built-in 3-tier cookie auth. */
+export const hasBuiltinAuth = (env: Env): boolean => env.AUTH_MODE === 'builtin'
+
+/** Whether 6-digit email OTP sign-in is configured. */
+export const hasEmailOtp = (env: Env): boolean =>
+  hasBuiltinAuth(env) && env.AUTH_EMAIL !== undefined && (env.AUTH_EMAIL_FROM ?? '') !== ''
+
+/** Whether team password sign-in is configured. */
+export const hasTeamPassword = (env: Env): boolean => hasBuiltinAuth(env) && (env.TEAM_PASSWORD ?? '') !== ''
+
+/** Whether this site has a team side: either Cloudflare Access or built-in auth. */
+export const hasTeam = (env: Env): boolean => hasCloudflareAccess(env) || hasBuiltinAuth(env)

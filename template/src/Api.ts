@@ -20,11 +20,13 @@
  * MCP clients, all under the same token.
  */
 import { Effect, Option, Schema } from 'effect'
+import { deletePagePassword, upsertPagePassword } from './AuthStore.ts'
+import { hashPassword } from './BuiltinAuth.ts'
 import { commentApi } from './CommentApi.ts'
 import { randomLinkId, randomToken, tokenHash } from './Crypto.ts'
 import type { Env } from './Env.ts'
 import { attempt, bodyOf, guardHeaders, json, refuse } from './Http.ts'
-import { KeepRequest, LinkRequest, type Visibility, VisibilityRequest } from './Model.ts'
+import { KeepRequest, LinkRequest, PasswordRequest, type Visibility, VisibilityRequest } from './Model.ts'
 import { commit, plan, putBlob } from './Publish.ts'
 import {
   addLink,
@@ -43,6 +45,7 @@ import { afterDays, amountOf, nowIso } from './Time.ts'
 
 const decodeKeep = Schema.decodeUnknownOption(KeepRequest)
 const decodeLink = Schema.decodeUnknownOption(LinkRequest)
+const decodePassword = Schema.decodeUnknownOption(PasswordRequest)
 const decodeVisibility = Schema.decodeUnknownOption(VisibilityRequest)
 
 export const authorized = Effect.fn('crit.api.authorize')(function* (request: Request, env: Env) {
@@ -130,11 +133,44 @@ const onLinks = Effect.fn('crit.api.links')(function* (
   return yield* refuse(405, 'method_not_allowed')
 })
 
+/** Sets or rotates a per-page partner password (bumps version so previous partner cookies stop working). */
+export const setPartnerPassword = Effect.fn('crit.api.setPassword')(function* (
+  env: Env,
+  slug: string,
+  password: string,
+  days: number | undefined,
+) {
+  if (Option.isNone(yield* pageOf(env.DB, slug))) return yield* refuse(404, 'page_not_found')
+  const salt = randomToken()
+  const hash = yield* attempt(() => hashPassword(salt, password))
+  const expiresAt = yield* afterDays(days ?? amountOf(env.LINK_DAYS))
+  const row = yield* upsertPagePassword(env.DB, slug, salt, hash, expiresAt, yield* nowIso)
+  return {
+    hasPassword: Option.isSome(row),
+    version: Option.isSome(row) ? row.value.version : 0,
+    expiresAt: Option.isSome(row) ? row.value.expires_at : null,
+  }
+})
+
+/** Removes a per-page partner password (instantly invalidating every partner session for that page). */
+export const clearPartnerPassword = Effect.fn('crit.api.clearPassword')(function* (env: Env, slug: string) {
+  if (Option.isNone(yield* pageOf(env.DB, slug))) return yield* refuse(404, 'page_not_found')
+  yield* deletePagePassword(env.DB, slug)
+  return { hasPassword: false, version: 0, expiresAt: null }
+})
+
 const onPage = Effect.fn('crit.api.page')(function* (request: Request, env: Env, slug: string, rest: string) {
   const { method } = request
   if (rest === '/visibility' && method === 'POST') {
     const input = yield* bodyOf(request, decodeVisibility, 'invalid_visibility')
     return json({ page: yield* changeVisibility(env, slug, input.visibility, 'agent') })
+  }
+  if (rest === '/password' && method === 'POST') {
+    const input = yield* bodyOf(request, decodePassword, 'invalid_password')
+    return json(yield* setPartnerPassword(env, slug, input.password, input.days), 200)
+  }
+  if (rest === '/password' && method === 'DELETE') {
+    return json(yield* clearPartnerPassword(env, slug), 200)
   }
   if (rest === '' && method === 'PATCH') return yield* keep(request, env, slug)
   if (rest === '' && method === 'DELETE') return yield* remove(env, slug)
@@ -155,7 +191,8 @@ export const api = Effect.fn('crit.api')(function* (request: Request, env: Env, 
   if (method === 'GET' && path === '/api/pages') {
     return json({ pages: (yield* listedPages(env.DB, true)).map(viewOf) })
   }
-  const page = /^\/api\/pages\/([a-z0-9_][a-z0-9_-]{0,79})(\/visibility|\/links(?:\/([0-9a-f]{16}))?)?$/u.exec(path)
+  const page =
+    /^\/api\/pages\/([a-z0-9_][a-z0-9_-]{0,79})(\/visibility|\/password|\/links(?:\/([0-9a-f]{16}))?)?$/u.exec(path)
   const slug = page?.[1]
   if (slug === undefined) return yield* refuse(404, 'not_found')
   const rest = page?.[2] ?? ''

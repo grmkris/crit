@@ -14,7 +14,7 @@
  */
 import * as Cloudflare from '@alchemy.run/cloudflare'
 import { retain } from 'alchemy/RemovalPolicy'
-import { Config, Effect } from 'effect'
+import { Config, Effect, Option } from 'effect'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { SiteConfig } from './crit.config.ts'
@@ -81,9 +81,48 @@ const accessFor = (site: SiteConfig, access: Extract<SiteConfig['access'], { kin
 
 /** The people crit.config.ts lists. */
 const listed = (site: SiteConfig): Team => ({
-  emails: site.access.kind === 'cloudflare' ? site.access.emails : [],
+  emails: site.access.kind === 'none' ? [] : site.access.emails,
   names: site.names,
 })
+
+const builtinGuard = (access: Extract<SiteConfig['access'], { kind: 'builtin' }>, team: Team) =>
+  Effect.gen(function* () {
+    const teamPassword = yield* Config.Redacted('CRIT_TEAM_PASSWORD').pipe(Config.option)
+    const sessionSecret = yield* Config.Redacted('CRIT_SESSION_SECRET').pipe(Config.option)
+    const authEmail =
+      access.emailFrom === undefined
+        ? undefined
+        : yield* Cloudflare.Email.SendEmail('AuthEmail', { allowedSenderAddresses: [access.emailFrom] })
+    return {
+      AUTH_MODE: 'builtin',
+      TEAM_EMAILS: JSON.stringify(team.emails),
+      SESSION_DAYS: String(access.sessionDays),
+      ...(Option.isSome(teamPassword) ? { TEAM_PASSWORD: teamPassword.value } : {}),
+      ...(Option.isSome(sessionSecret) ? { SESSION_SECRET: sessionSecret.value } : {}),
+      ...(authEmail === undefined || access.emailFrom === undefined
+        ? {}
+        : { AUTH_EMAIL: authEmail, AUTH_EMAIL_FROM: access.emailFrom }),
+    }
+  })
+
+const guardFor = (site: SiteConfig, dev: DevOptions, team: Team) => {
+  if (dev.access !== undefined) {
+    return Effect.succeed({
+      ACCESS_AUD: dev.access.audience,
+      ACCESS_TEAM: dev.access.team,
+      ACCESS_JWKS: dev.access.jwks,
+    })
+  }
+  if (site.access.kind === 'cloudflare') {
+    const { access } = site
+    return Effect.map(accessFor(site, access, team), (aud) => ({
+      ACCESS_AUD: aud,
+      ACCESS_TEAM: access.team.replace(/\/+$/u, ''),
+    }))
+  }
+  if (site.access.kind === 'builtin') return builtinGuard(site.access, team)
+  return Effect.succeed({})
+}
 
 export const resources = (site: SiteConfig, dev: DevOptions = {}) =>
   Effect.gen(function* () {
@@ -97,23 +136,18 @@ export const resources = (site: SiteConfig, dev: DevOptions = {}) =>
       name: `${site.name}-db`,
       migrations: fromHere('./migrations'),
     }).pipe(retain())
-    const blobs = yield* Cloudflare.R2.Bucket('Blobs', { name: `${site.name}-blobs` }).pipe(retain())
-    const guard =
-      dev.access !== undefined
-        ? { ACCESS_AUD: dev.access.audience, ACCESS_TEAM: dev.access.team, ACCESS_JWKS: dev.access.jwks }
-        : site.access.kind === 'cloudflare'
-          ? {
-              ACCESS_AUD: yield* accessFor(site, site.access, team),
-              ACCESS_TEAM: site.access.team.replace(/\/+$/u, ''),
-            }
-          : {}
+    const blobs =
+      site.storage === 'd1'
+        ? undefined
+        : yield* Cloudflare.R2.Bucket('Blobs', { name: `${site.name}-blobs` }).pipe(retain())
+    const guard = yield* guardFor(site, dev, team)
     const worker = yield* Cloudflare.Worker('Site', {
       name: site.name,
       main: fromHere('./src/Worker.ts'),
       compatibility,
       env: {
         DB: database,
-        BLOBS: blobs,
+        ...(blobs === undefined ? {} : { BLOBS: blobs }),
         TITLE: site.title,
         LEAD: site.lead,
         OUTSIDERS: site.outsiders,

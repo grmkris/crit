@@ -17,6 +17,10 @@ export interface SiteConfig {
   readonly domain: { readonly zone: string; readonly host: string } | undefined
   /**
    * Who opens the team side (the index and every page, at `/` and `/<slug>/`).
+   * - `builtin`: built-in 3-tier cookie auth inside the Worker — zero Cloudflare Zero Trust setup needed!
+   *   Tier 1 (team): 6-digit email OTP (when `emailFrom` is set) and/or `CRIT_TEAM_PASSWORD` from `publishEnv`.
+   *   Tier 2 (partner): per-page password at `/<slug>/` via `bun run password <slug> <pass>` or the index UI.
+   *   Tier 3 (public): `/p/<slug>/` when `publicPages` is on.
    * - `cloudflare`: Cloudflare Access admits these emails by a code sent to them; nobody needs a Cloudflare account.
    *   `team` is the account's Zero Trust organization, `https://<team name>.cloudflareaccess.com`. On workers.dev,
    *   `emails` may be empty when `CRIT_TEAM` in the publish-env file lists the team instead (team.ts), for a project
@@ -31,7 +35,16 @@ export interface SiteConfig {
         readonly sessionDuration: string
         readonly workersDevSubdomain?: string
       }
+    | {
+        readonly kind: 'builtin'
+        readonly emails: ReadonlyArray<string>
+        readonly sessionDays: number
+        /** Verified Cloudflare Email Sending address for 6-digit login codes (e.g. `noreply@example.com`). */
+        readonly emailFrom?: string
+      }
     | { readonly kind: 'none' }
+  /** Where page blobs live: `r2` (default) or `d1` (chunked D1 rows, zero R2 needed on fresh free accounts). */
+  readonly storage?: 'r2' | 'd1'
   /**
    * Whether a page may be made public: open to anyone, without signing in, at `/p/<slug>/`. Off, every request to
    * open a page is refused and no page is served there. A page is the team's until someone opens it.

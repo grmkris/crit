@@ -1,8 +1,9 @@
 /** Serves one file of a page's head version from R2, with conditionals and byte ranges (iPhone video needs a 206). */
 import { Effect, Option } from 'effect'
+import { readBlobBody } from './Blobs.ts'
 import type { Env } from './Env.ts'
 import { type Address, answerFor, etagOf, resolve } from './Files.ts'
-import { attempt, guardHeaders, notFound, redirect } from './Http.ts'
+import { guardHeaders, notFound, redirect } from './Http.ts'
 import type { ManifestEntry, PageView } from './Model.ts'
 import { manifestOf } from './Store.ts'
 
@@ -30,10 +31,9 @@ const fileOf = Effect.fn('crit.serve.file')(function* (request: Request, env: En
   headers['content-length'] = String(part === undefined ? entry.size : part.length)
   const status = part === undefined ? 200 : 206
   if (request.method === 'HEAD') return new Response(null, { status, headers })
-  const key = `blobs/${entry.sha256}`
-  const object = yield* attempt(() => (part === undefined ? env.BLOBS.get(key) : env.BLOBS.get(key, { range: part })))
-  if (object === null) return notFound()
-  return new Response(object.body, { status, headers })
+  const body = yield* readBlobBody(env, entry.sha256, part)
+  if (body === undefined) return notFound()
+  return new Response(body, { status, headers })
 })
 
 /**

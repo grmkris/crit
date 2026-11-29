@@ -16,6 +16,7 @@ const PageRow = Schema.Struct({
   tags: Schema.String,
   updated_at: Schema.String,
   links: Schema.Int,
+  has_password: Schema.Int,
   keep: Schema.Int,
   expires_at: Schema.NullOr(Schema.String),
   visibility: Visibility,
@@ -38,7 +39,8 @@ const openLink = (alias: string) =>
 /** A page readers can have: not taken down, and not past its expiry. */
 const LIVE = `p.removed_at IS NULL AND (p.expires_at IS NULL OR p.expires_at > ${NOW})`
 const PAGE = `p.slug, p.head_version, p.title, p.description, p.date, p.tags, p.updated_at, p.keep, p.expires_at, p.visibility,
-  (SELECT COUNT(*) FROM links l WHERE l.page = p.slug AND ${openLink('l')}) AS links`
+  (SELECT COUNT(*) FROM links l WHERE l.page = p.slug AND ${openLink('l')}) AS links,
+  EXISTS (SELECT 1 FROM page_passwords pw WHERE pw.page = p.slug AND (pw.expires_at IS NULL OR pw.expires_at > ${NOW})) AS has_password`
 
 export const viewOf = (row: PageRow): PageView => ({
   slug: row.slug,
@@ -50,6 +52,7 @@ export const viewOf = (row: PageRow): PageView => ({
   updatedAt: row.updated_at,
   visibility: row.visibility,
   links: row.links,
+  hasPassword: row.has_password === 1,
   keep: row.keep === 1,
   expiresAt: row.expires_at,
 })
@@ -230,6 +233,7 @@ export const removePage = (db: D1Database, slug: string, now: string) =>
         )
         .bind(slug, now),
       db.prepare('UPDATE links SET revoked_at = ?2 WHERE page = ?1 AND revoked_at IS NULL').bind(slug, now),
+      db.prepare('DELETE FROM page_passwords WHERE page = ?1').bind(slug),
       db.prepare('DELETE FROM versions WHERE page = ?1').bind(slug),
     ]),
   ).pipe(Effect.map((results) => (results[0]?.meta.changes ?? 0) > 0))

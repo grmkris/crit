@@ -6,6 +6,7 @@
  * address, a bypass set too wide, a deleted application) carries no valid token and gets nothing.
  */
 import { Option, Schema } from 'effect'
+import { fromBase64Url } from './Crypto.ts'
 import type { Env } from './Env.ts'
 
 /** The bindings the check reads. */
@@ -27,19 +28,8 @@ const decodeJwksText = Schema.decodeUnknownOption(Schema.fromJsonString(Jwks))
 const decodeHeader = Schema.decodeUnknownOption(Schema.fromJsonString(Header))
 const decodeClaims = Schema.decodeUnknownOption(Schema.fromJsonString(Claims))
 
-const base64url = (text: string): Uint8Array<ArrayBuffer> | undefined => {
-  const padded = text
-    .replaceAll('-', '+')
-    .replaceAll('_', '/')
-    .padEnd(Math.ceil(text.length / 4) * 4, '=')
-  try {
-    return Uint8Array.from(atob(padded), (char) => char.charCodeAt(0))
-  } catch {
-    return undefined
-  }
-}
 const textOf = (part: string): string => {
-  const bytes = base64url(part)
+  const bytes = fromBase64Url(part)
   return bytes === undefined ? '' : new TextDecoder().decode(bytes)
 }
 
@@ -107,7 +97,7 @@ export const admittedEmail = async (
   }
   const head = decodeHeader(textOf(header))
   const claims = decodeClaims(textOf(payload))
-  const signed = base64url(signature)
+  const signed = fromBase64Url(signature)
   if (Option.isNone(head) || Option.isNone(claims) || signed === undefined) return Option.none()
   const key = await keyFor(env, head.value.kid, loopback(new URL(request.url).hostname))
   if (key === undefined) return Option.none()

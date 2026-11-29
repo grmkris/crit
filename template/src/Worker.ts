@@ -19,11 +19,14 @@
 import { DateTime, Effect, Option } from 'effect'
 import { admittedEmail } from './Access.ts'
 import { api } from './Api.ts'
+import { authRoute, partnerGatePage } from './AuthRoutes.ts'
+import { activePagePassword } from './AuthStore.ts'
+import { partnerSessionOf, teamSessionEmail } from './BuiltinAuth.ts'
 import { comments, commentsRest, guestOf, memberOf, nameOf } from './Comments.ts'
 import { tokenHash } from './Crypto.ts'
-import { type Env, hasTeam } from './Env.ts'
+import { type Env, hasBuiltinAuth, hasTeam } from './Env.ts'
 import { type Address, addressOf, publicAddressOf, sharedAddressOf } from './Files.ts'
-import { attempt, problem, text } from './Http.ts'
+import { attempt, guardHeaders, problem, text } from './Http.ts'
 import { libFile } from './Lib.ts'
 import { mcp } from './Mcp.ts'
 import type { PageView } from './Model.ts'
@@ -84,6 +87,7 @@ const team = Effect.fn('crit.team')(function* (request: Request, env: Env, url: 
     return indexPage(env.TITLE, env.LEAD, pages, {
       publicPages: env.PUBLIC_PAGES === 'on',
       sharing: env.OUTSIDERS !== 'none',
+      builtinAuth: hasBuiltinAuth(env),
       activeTag: url.searchParams.get('tag')?.trim().toLowerCase() || undefined,
     })
   }
@@ -106,10 +110,58 @@ const privately = (response: Response): Response => {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }
 
+const redirectToLogin = (url: URL): Response =>
+  new Response(null, {
+    status: 302,
+    headers: {
+      ...guardHeaders,
+      location: `/_crit/login?next=${encodeURIComponent(`${url.pathname}${url.search}`)}`,
+      'cache-control': 'no-store',
+    },
+  })
+
+/** Tier 2: per-page partner password access right at `/<slug>/...` when a non-team visitor opens a passworded page. */
+const partnerAccess = Effect.fn('crit.partner')(function* (request: Request, env: Env, url: URL, now: number) {
+  const address = addressOf(url.pathname)
+  if (address === undefined) return Option.none<Response>()
+  const pw = yield* activePagePassword(env.DB, address.slug)
+  if (Option.isNone(pw)) return Option.none<Response>()
+  const page = yield* pageOf(env.DB, address.slug)
+  if (Option.isNone(page)) return Option.none<Response>()
+  const session = yield* attempt(() => partnerSessionOf(request, env, address.slug, pw.value.version, now))
+  if (Option.isSome(session)) {
+    const view = viewOf(page.value)
+    return Option.some(
+      yield* visitorPage(
+        request,
+        env,
+        url,
+        view,
+        address,
+        `/${address.slug}/`,
+        `pass:${address.slug}:${pw.value.version}`,
+      ),
+    )
+  }
+  const rest = commentsRest(address.path)
+  if (rest !== undefined || !reading(request)) {
+    return Option.some(notice(401, 'Password required', 'Enter the partner password to open this page.'))
+  }
+  return Option.some(partnerGatePage(env.TITLE, page.value.title, address.slug))
+})
+
 const guarded = Effect.fn('crit.guarded')(function* (request: Request, env: Env, url: URL) {
   // No Access on this site: there is no team side, and nothing private to find.
   if (!hasTeam(env)) return notHere()
   const now = DateTime.toEpochMillis(yield* DateTime.now) / 1000
+  if (hasBuiltinAuth(env)) {
+    const email = yield* attempt(() => teamSessionEmail(request, env, now))
+    if (Option.isSome(email)) return privately(yield* team(request, env, url, email.value))
+    const partner = yield* partnerAccess(request, env, url, now)
+    if (Option.isSome(partner)) return privately(partner.value)
+    if (reading(request)) return privately(redirectToLogin(url))
+    return privately(notice(403, 'Sign-in required', 'This page opens only through the team sign-in.'))
+  }
   const email = yield* attempt(() => admittedEmail(request, env, now))
   if (Option.isNone(email)) {
     return privately(notice(403, 'Sign-in required', 'This page opens only through the team sign-in.'))
@@ -125,6 +177,8 @@ const route = Effect.fn('crit.route')(function* (request: Request, env: Env) {
   if (path.startsWith('/lib/')) return (reading(request) ? libFile(request, path) : undefined) ?? notHere()
   if (path.startsWith('/s/')) return yield* shared(request, env, url)
   if (path.startsWith('/p/')) return yield* published(request, env, url)
+  const auth = authRoute(request, env, url)
+  if (auth !== undefined) return privately(yield* auth)
   // `/p` and `/s` alone are nobody's page: Access's open paths begin one segment further in.
   if (path === '/p' || path === '/s') return notHere()
   return yield* guarded(request, env, url)

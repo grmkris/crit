@@ -11,7 +11,7 @@
  * request must say it comes from this origin.
  */
 import { Effect, Option, Schema } from 'effect'
-import { changeVisibility, makeLink, revoke } from './Api.ts'
+import { changeVisibility, clearPartnerPassword, makeLink, revoke, setPartnerPassword } from './Api.ts'
 import type { Env } from './Env.ts'
 import { attempt, guardHeaders, refuse } from './Http.ts'
 import { Visibility } from './Model.ts'
@@ -34,9 +34,31 @@ const field = Effect.fn('crit.team.field')(function* (request: Request, name: st
   return typeof value === 'string' ? value : ''
 })
 
+const applyPassword = Effect.fn('crit.team.password')(function* (request: Request, env: Env, slug: string) {
+  const password = (yield* field(request, 'password')).trim()
+  if (password.length < 4 || password.length > 128) return yield* refuse(400, 'invalid_password')
+  yield* setPartnerPassword(env, slug, password, undefined)
+  return backToIndex()
+})
+
+const applyVisibility = Effect.fn('crit.team.visibility')(function* (
+  request: Request,
+  env: Env,
+  slug: string,
+  member: string,
+) {
+  const wanted = yield* field(request, 'visibility')
+  if (!Schema.is(Visibility)(wanted)) return yield* refuse(400, 'invalid_visibility')
+  yield* changeVisibility(env, slug, wanted, member)
+  return backToIndex()
+})
+
 /** The control at `pathname`, or undefined when the path is not one. `member` is the name Access admitted. */
 export const teamControl = (request: Request, env: Env, url: URL, member: string) => {
-  const match = /^\/_crit\/pages\/([a-z0-9_][a-z0-9_-]{0,79})\/(visibility|links|links\/revoke)$/u.exec(url.pathname)
+  const match =
+    /^\/_crit\/pages\/([a-z0-9_][a-z0-9_-]{0,79})\/(visibility|links|links\/revoke|password|password\/clear)$/u.exec(
+      url.pathname,
+    )
   if (match === null) return undefined
   const [, slug = '', action = ''] = match
   return Effect.gen(function* () {
@@ -50,9 +72,11 @@ export const teamControl = (request: Request, env: Env, url: URL, member: string
       yield* revoke(env, slug)
       return backToIndex()
     }
-    const wanted = yield* field(request, 'visibility')
-    if (!Schema.is(Visibility)(wanted)) return yield* refuse(400, 'invalid_visibility')
-    yield* changeVisibility(env, slug, wanted, member)
-    return backToIndex()
+    if (action === 'password') return yield* applyPassword(request, env, slug)
+    if (action === 'password/clear') {
+      yield* clearPartnerPassword(env, slug)
+      return backToIndex()
+    }
+    return yield* applyVisibility(request, env, slug, member)
   })
 }
