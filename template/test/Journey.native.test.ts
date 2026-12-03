@@ -17,7 +17,7 @@ import { call, type Instance } from '../scripts/client.ts'
 import type { PageFile } from '../scripts/guards.ts'
 import { commit, manifestOf, publish } from '../scripts/publisher.ts'
 import { randomToken } from '../src/Crypto.ts'
-import { KeepResponse, LinkResponse, LinksResponse, PagesResponse, RevokeResponse } from '../src/Model.ts'
+import { FeedResponse, KeepResponse, LinkResponse, LinksResponse, PagesResponse, RevokeResponse } from '../src/Model.ts'
 import { resources } from '../stack.ts'
 import { makeSigner } from './AccessTokens.ts'
 import { refusal, status } from './Calls.ts'
@@ -343,7 +343,21 @@ const ending = async (to: Instance, member: Record<string, string>, link: string
   expect(await refusal(call(to, { method: 'DELETE', path: '/api/pages/spike' }))).toBe('404 page_not_found')
   await afterRemoval(to, guest)
   const { pages } = Schema.decodeUnknownSync(PagesResponse)(await call(to, { method: 'GET', path: '/api/pages' }))
-  expect(pages.map((page) => page.slug).toSorted()).toEqual(['finding', 'other'])
+  expect(pages.map((page) => page.slug).toSorted()).toEqual(['auth-fix-spike', 'auth-research', 'finding', 'other'])
+
+  // Team JSON API serves enriched coordination feed & member profile behind Access.
+  const meRes = await fetch(`${to.url}/_crit/api/me`, { headers: member })
+  expect(meRes.status).toBe(200)
+  const feedRes = await fetch(`${to.url}/_crit/api/feed`, { headers: member })
+  expect(feedRes.status).toBe(200)
+  const feed = Schema.decodeUnknownSync(FeedResponse)(await feedRes.json())
+  expect(feed.items.find((item) => item.slug === 'auth-research')).toMatchObject({
+    kind: 'post',
+    authorAgent: 'claude',
+    authorOwner: 'Mira',
+    openComments: 1,
+    referencedBy: ['auth-fix-spike'],
+  })
 
   // A name published again after its removal carries on from its last version number, and is the team's again.
   const back = await publish(to, 'spike', files)

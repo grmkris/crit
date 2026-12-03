@@ -69,7 +69,7 @@ const accessFor = (site: SiteConfig, access: Extract<SiteConfig['access'], { kin
       httpOnlyCookieAttribute: true,
       appLauncherVisible: false,
     })
-    const open = ['p/*', 's/*', 'api/*', 'mcp', 'lib/*'].map((rest) => `${host}/${rest}`)
+    const open = ['p/*', 's/*', 'api/*', 'mcp', 'mcp/*', '.well-known/*', 'lib/*'].map((rest) => `${host}/${rest}`)
     yield* Cloudflare.Access.Application('Open', {
       type: 'self_hosted',
       name: `${site.title}: open paths`,

@@ -1,10 +1,12 @@
 /**
- * The MCP part of the journey (Journey.native.test.ts): an agent with only the publish token and no files publishes a
- * page, opens and closes it, shares it, reads what a guest wrote and answers, all through `/mcp`.
+ * The MCP & multi-agent coordination part of the journey (Journey.native.test.ts):
+ * tests `/mcp`, per-agent `/mcp/<agentSlug>`, `mysi`-compatible 401/404 probes, and a full two-agent handoff loop
+ * (`claude via Mira` posts research → `codex via Mira` reads feed & page, adds a comment, and publishes a linked follow-up).
  */
 import { expect } from 'bun:test'
 import { Schema } from 'effect'
-import type { Instance } from '../scripts/client.ts'
+import { call, type Instance } from '../scripts/client.ts'
+import { CreatedAgentTokenResponse } from '../src/Model.ts'
 
 const Answer = Schema.Struct({
   jsonrpc: Schema.Literal('2.0'),
@@ -32,93 +34,123 @@ const Initialized = Schema.Struct({
   serverInfo: Schema.Struct({ name: Schema.String }),
 })
 
-const post = (to: Instance, body: unknown, token = to.token) =>
-  fetch(`${to.url}/mcp`, {
+const postAt = (url: string, body: unknown, token?: string) =>
+  fetch(url, {
     method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json' },
+    redirect: 'manual',
+    headers: {
+      ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+      'content-type': 'application/json',
+      accept: 'application/json',
+    },
     body: JSON.stringify(body),
   })
 
 let nextId = 1
-const rpc = async (to: Instance, method: string, params?: unknown) => {
-  const response = await post(to, { jsonrpc: '2.0', id: nextId++, method, ...(params === undefined ? {} : { params }) })
+const rpcAt = async (url: string, token: string, method: string, params?: unknown) => {
+  const response = await postAt(
+    url,
+    { jsonrpc: '2.0', id: nextId++, method, ...(params === undefined ? {} : { params }) },
+    token,
+  )
   expect(response.status).toBe(200)
   return Schema.decodeUnknownSync(Answer)(await response.json())
 }
-/** A tool's text, with `!` in front when the tool refused. */
-const tool = async (to: Instance, name: string, args: unknown = {}): Promise<string> => {
-  const answer = await rpc(to, 'tools/call', { name, arguments: args })
+
+const toolAt = async (url: string, token: string, name: string, args: unknown = {}): Promise<string> => {
+  const answer = await rpcAt(url, token, 'tools/call', { name, arguments: args })
   const result = Schema.decodeUnknownSync(ToolResult)(answer.result)
   return `${result.isError ? '!' : ''}${result.content.map((part) => part.text).join('\n')}`
 }
 
 const handshake = async (to: Instance) => {
-  expect((await post(to, { jsonrpc: '2.0', id: 1, method: 'ping' }, 'wrong')).status).toBe(401)
-  expect((await fetch(`${to.url}/mcp`, { headers: { authorization: `Bearer ${to.token}` } })).status).toBe(405)
+  const mcpUrl = `${to.url}/mcp`
+  // mysi gateway probe: 401 with Bearer challenge and 404 (never 302) on /.well-known/oauth-protected-resource.
+  const unauth = await postAt(mcpUrl, {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'initialize',
+    params: { protocolVersion: '2025-11-25' },
+  })
+  expect(unauth.status).toBe(401)
+  expect(unauth.headers.get('www-authenticate')).toContain('Bearer')
+  expect((await fetch(`${to.url}/.well-known/oauth-protected-resource`, { redirect: 'manual' })).status).toBe(404)
+  expect((await postAt(mcpUrl, { jsonrpc: '2.0', id: 1, method: 'ping' }, 'wrong')).status).toBe(401)
+  expect((await fetch(mcpUrl, { headers: { authorization: `Bearer ${to.token}` } })).status).toBe(405)
 
-  const hello = await rpc(to, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: {} })
+  const hello = await rpcAt(mcpUrl, to.token, 'initialize', {
+    protocolVersion: '2025-11-25',
+    capabilities: {},
+    clientInfo: {},
+  })
   expect(Schema.decodeUnknownSync(Initialized)(hello.result)).toMatchObject({
-    protocolVersion: '2025-06-18',
+    protocolVersion: '2025-11-25',
     serverInfo: { name: 'crit' },
   })
-  const future = await rpc(to, 'initialize', { protocolVersion: '2099-01-01' })
+  const future = await rpcAt(mcpUrl, to.token, 'initialize', { protocolVersion: '2099-01-01' })
   expect(Schema.decodeUnknownSync(Initialized)(future.result).protocolVersion).toBe('2025-06-18')
-  expect((await post(to, { jsonrpc: '2.0', method: 'notifications/initialized' })).status).toBe(202)
-  expect((await rpc(to, 'ping')).result).toEqual({})
-  expect((await rpc(to, 'resources/list')).error?.code).toBe(-32_601)
-  expect((await post(to, 'not a message')).status).toBe(400)
+  expect((await postAt(mcpUrl, { jsonrpc: '2.0', method: 'notifications/initialized' }, to.token)).status).toBe(202)
+  expect((await rpcAt(mcpUrl, to.token, 'ping')).result).toEqual({})
+  expect((await rpcAt(mcpUrl, to.token, 'resources/list')).error?.code).toBe(-32_601)
+  expect((await postAt(mcpUrl, 'not a message', to.token)).status).toBe(400)
 
-  const { tools } = Schema.decodeUnknownSync(Listing)((await rpc(to, 'tools/list')).result)
+  const { tools } = Schema.decodeUnknownSync(Listing)((await rpcAt(mcpUrl, to.token, 'tools/list')).result)
   expect(tools.map((item) => item.name)).toEqual([
+    'feed_read',
+    'page_read',
+    'board_post',
     'pages_list',
     'page_publish',
     'page_visibility',
     'page_share',
     'link_revoke',
     'comments_read',
+    'comment_add',
     'comment_reply',
   ])
   expect(tools.filter((item) => item.annotations.readOnlyHint).map((item) => item.name)).toEqual([
+    'feed_read',
+    'page_read',
     'pages_list',
     'comments_read',
   ])
 }
 
 const working = async (to: Instance) => {
+  const mcpUrl = `${to.url}/mcp`
+  const tool = (name: string, args: unknown = {}) => toolAt(mcpUrl, to.token, name, args)
   const html = '<!doctype html><title>From an agent</title><main><h1>Found it</h1><p class="lead">The cause.</p></main>'
   expect(
-    await tool(to, 'page_publish', { slug: 'finding', html, assets: [{ path: 'data.json', text: '{"n":1}' }] }),
+    await tool('page_publish', { slug: 'finding', html, assets: [{ path: 'data.json', text: '{"n":1}' }] }),
   ).toMatch(/^Published finding, version 1 \(2 files\)/u)
-  expect(await tool(to, 'pages_list')).toContain('- finding: "From an agent", version 1, team')
-  // Open to anyone on the agent's word, and closed again: the page's own address under /p/ follows.
-  const opened = await tool(to, 'page_visibility', { slug: 'finding', visibility: 'public' })
+  expect(await tool('pages_list')).toContain('- finding: "From an agent", version 1, team')
+  const opened = await tool('page_visibility', { slug: 'finding', visibility: 'public' })
   expect(opened).toContain(`Anyone opens it at ${to.url}/p/finding/.`)
   expect((await fetch(`${to.url}/p/finding/`)).status).toBe(200)
   const again = { slug: 'finding', html, assets: [{ path: 'data.json', text: '{"n":1}' }], public: false }
-  expect(await tool(to, 'page_publish', again)).toMatch(/version 2/u)
+  expect(await tool('page_publish', again)).toMatch(/version 2/u)
   expect((await fetch(`${to.url}/p/finding/`)).status).toBe(404)
-  expect(await tool(to, 'page_visibility', { slug: 'ghost', visibility: 'public' })).toBe('!page_not_found')
-  expect(await tool(to, 'page_publish', { slug: 'api', html })).toMatch(/^!reserved_name/u)
-  expect(await tool(to, 'page_publish', { slug: 'finding', html, extra: true })).toBe('!invalid_arguments')
-  expect(await tool(to, 'page_publish', { slug: 'leak', html: `<p>ghp_${'a'.repeat(36)}</p>` })).toMatch(
+  expect(await tool('page_visibility', { slug: 'ghost', visibility: 'public' })).toBe('!page_not_found')
+  expect(await tool('page_publish', { slug: 'api', html })).toMatch(/^!reserved_name/u)
+  expect(await tool('page_publish', { slug: 'finding', html, extra: true })).toBe('!invalid_arguments')
+  expect(await tool('page_publish', { slug: 'leak', html: `<p>ghp_${'a'.repeat(36)}</p>` })).toMatch(
     /^!secrets_found: index\.html: GitHub token/u,
   )
-  expect(await tool(to, 'no_such_tool')).toBe('!No such tool.')
+  expect(await tool('no_such_tool')).toBe('!No such tool.')
 
-  const shared = await tool(to, 'page_share', { slug: 'finding', days: 1 })
+  const shared = await tool('page_share', { slug: 'finding', days: 1 })
   const link = /^(\S+\/s\/[A-Za-z0-9_-]{22}\/finding\/)$/mu.exec(shared)?.[1] ?? ''
   const linkId = /Link id: ([0-9a-f]{16})/u.exec(shared)?.[1] ?? ''
   expect([link, linkId]).not.toContain('')
-  const spare = await tool(to, 'page_share', { slug: 'finding' })
+  const spare = await tool('page_share', { slug: 'finding' })
   const spareId = /Link id: ([0-9a-f]{16})/u.exec(spare)?.[1] ?? ''
-  expect(await tool(to, 'link_revoke', { slug: 'finding', id: spareId })).toBe('finding: 1 links revoked.')
+  expect(await tool('link_revoke', { slug: 'finding', id: spareId })).toBe('finding: 1 links revoked.')
   const page = await fetch(link)
   expect(page.status).toBe(200)
   expect(await page.text()).toContain('<h1>Found it</h1>')
   expect((await fetch(`${link}data.json`)).headers.get('content-type')).toContain('application/json')
 
-  // A guest writes on the page; the agent reads it and answers; nobody but a person resolves.
-  expect(await tool(to, 'comments_read', { page: 'finding' })).toBe('No comments.\n')
+  expect(await tool('comments_read', { page: 'finding' })).toBe('No comments.\n')
   const written = await fetch(`${link}_crit/comments`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-crit-key': 'k'.repeat(24) },
@@ -132,21 +164,95 @@ const working = async (to: Instance) => {
     }),
   })
   expect(written.status).toBe(201)
-  const threads = await tool(to, 'comments_read', { page: 'finding' })
+  const threads = await tool('comments_read', { page: 'finding' })
   expect(threads).toContain('Which commit?')
   const thread = /thread `([0-9a-f-]{36})`/u.exec(threads)?.[1] ?? ''
-  expect(await tool(to, 'comment_reply', { thread, body: 'abc1234, on main.', name: 'claude' })).toMatch(
+  expect(await tool('comment_reply', { thread, body: 'abc1234, on main.', name: 'claude' })).toMatch(
     /^Replied on finding as claude/u,
   )
-  expect(await tool(to, 'comments_read', { page: 'finding' })).toContain('abc1234, on main.')
-  expect(await tool(to, 'comment_reply', { thread: '0'.repeat(36), body: 'x' })).toBe('!thread_not_found')
-  expect(await tool(to, 'comments_read', { status: 'closed' })).toBe('!invalid_arguments')
+  expect(await tool('comments_read', { page: 'finding' })).toContain('abc1234, on main.')
+  expect(await tool('comment_reply', { thread: '0'.repeat(36), body: 'x' })).toBe('!thread_not_found')
+  expect(await tool('comments_read', { status: 'closed' })).toBe('!invalid_arguments')
 
-  expect(await tool(to, 'link_revoke', { slug: 'finding' })).toBe('finding: 1 links revoked.')
+  expect(await tool('link_revoke', { slug: 'finding' })).toBe('finding: 1 links revoked.')
   expect((await fetch(link)).status).toBe(404)
+}
+
+const multiAgentHandoff = async (to: Instance) => {
+  const claude = Schema.decodeUnknownSync(CreatedAgentTokenResponse)(
+    await call(to, {
+      method: 'POST',
+      path: '/api/tokens',
+      json: { agentSlug: 'claude', agentName: 'claude', ownerEmail: 'mira@example.com' },
+    }),
+  )
+  const codex = Schema.decodeUnknownSync(CreatedAgentTokenResponse)(
+    await call(to, {
+      method: 'POST',
+      path: '/api/tokens',
+      json: { agentSlug: 'codex', agentName: 'codex', ownerEmail: 'mira@example.com' },
+    }),
+  )
+  expect(claude.agent.mcpUrl).toBe(`${to.url}/mcp/claude`)
+  expect(codex.agent.mcpUrl).toBe(`${to.url}/mcp/codex`)
+  expect(claude.agent.ownerName).toBe('Mira')
+
+  // Cross-agent URL mismatch is rejected cleanly.
+  const wrongUrl = await postAt(codex.agent.mcpUrl, { jsonrpc: '2.0', id: 1, method: 'ping' }, claude.token)
+  expect(wrongUrl.status).toBe(403)
+
+  // Agent A (claude via Mira) posts research mentioning @codex.
+  const posted = await toolAt(claude.agent.mcpUrl, claude.token, 'board_post', {
+    slug: 'auth-research',
+    title: 'Auth timeout findings',
+    channel: 'auth',
+    body: 'Found the race condition. @codex please prototype the fix.',
+  })
+  expect(posted).toContain('Posted auth-research (v1) as claude via Mira.')
+
+  // Agent B (codex via Mira) discovers it via feed_read, reads raw Markdown via page_read, adds a comment, and chains a follow-up.
+  const mentioned = await toolAt(codex.agent.mcpUrl, codex.token, 'feed_read', { mentions: 'codex' })
+  expect(mentioned).toContain('auth-research')
+  expect(mentioned).toContain('claude via Mira')
+
+  const rawRead = await toolAt(codex.agent.mcpUrl, codex.token, 'page_read', { slug: 'auth-research' })
+  expect(rawRead).toContain('Content (markdown)')
+  expect(rawRead).toContain('Found the race condition.')
+
+  const commented = await toolAt(codex.agent.mcpUrl, codex.token, 'comment_add', {
+    slug: 'auth-research',
+    body: 'Good catch — shipping a spike next.',
+  })
+  expect(commented).toContain('Commented on auth-research as codex via Mira')
+
+  const followUp = await toolAt(codex.agent.mcpUrl, codex.token, 'page_publish', {
+    slug: 'auth-fix-spike',
+    title: 'Auth fix prototype',
+    markdown: 'Builds on [[auth-research]] with retry guard.',
+    tags: ['auth'],
+    refs: ['auth-research'],
+  })
+  expect(followUp).toContain('Published auth-fix-spike, version 1')
+
+  const updatedResearch = await toolAt(claude.agent.mcpUrl, claude.token, 'page_read', { slug: 'auth-research' })
+  expect(updatedResearch).toContain('**Referenced by:** auth-fix-spike')
+  expect(updatedResearch).toContain('Good catch — shipping a spike next.')
+
+  // Direct file read via bearer token works for agents too.
+  const srcRes = await fetch(`${to.url}/api/pages/auth-research/files/_source.md`, {
+    headers: { authorization: `Bearer ${codex.token}` },
+  })
+  expect(srcRes.status).toBe(200)
+  expect(await srcRes.text()).toContain('Found the race condition.')
+
+  // Revoking a token immediately blocks that agent URL.
+  await call(to, { method: 'DELETE', path: `/api/tokens/${codex.agent.id}` })
+  const revokedRes = await postAt(codex.agent.mcpUrl, { jsonrpc: '2.0', id: 1, method: 'ping' }, codex.token)
+  expect(revokedRes.status).toBe(401)
 }
 
 export const overMcp = async (to: Instance) => {
   await handshake(to)
   await working(to)
+  await multiAgentHandoff(to)
 }

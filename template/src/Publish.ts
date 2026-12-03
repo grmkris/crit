@@ -10,7 +10,9 @@
  * publish says `allowSecrets`, which the version then records.
  */
 import { Effect, Option, Schema } from 'effect'
+import type { AgentPrincipal } from './AgentAuth.ts'
 import { readBlobText, writeBlob } from './Blobs.ts'
+import { mergeRefs, previewFromManifest } from './Board.ts'
 import type { Env } from './Env.ts'
 import { deniedPath, flagsOf, scanBytes } from './Guards.ts'
 import { attempt, bodyOf, json, type Refused, refuse, type Unavailable } from './Http.ts'
@@ -123,11 +125,28 @@ const replayOf = Effect.fn('crit.publish.replay')(function* (env: Env, slug: str
   return Option.some<Committed>({ page: viewOf(page.value), replayed: true })
 })
 
+/** Resolves verified attribution from the agent token first, falling back to request fields. */
+const attributionOf = (
+  input: typeof PublishRequest.Type,
+  principal: AgentPrincipal | undefined,
+): { readonly authorAgent: string; readonly authorOwner: string } => {
+  if (principal?.kind === 'agent') {
+    return {
+      authorAgent: principal.agentName,
+      authorOwner: principal.ownerName || principal.ownerEmail,
+    }
+  }
+  const agent = input.authorAgent?.trim() || principal?.agentName || ''
+  const owner = input.authorOwner?.trim() || principal?.ownerName || ''
+  return { authorAgent: agent.slice(0, 60), authorOwner: owner.slice(0, 60) }
+}
+
 /** One version of a page from files R2 already holds. The HTTP commit and the MCP `page_publish` both end here. */
 export const commitVersion = Effect.fn('crit.publish.version')(function* (
   env: Env,
   input: typeof PublishRequest.Type,
   key: string,
+  principal?: AgentPrincipal,
 ) {
   yield* checked(input.page, input.manifest)
   if (input.visibility === 'public' && env.PUBLIC_PAGES !== 'on') return yield* refuse(422, 'public_pages_off')
@@ -141,11 +160,21 @@ export const commitVersion = Effect.fn('crit.publish.version')(function* (
   if (!allowSecrets) yield* unflagged(env, input.manifest)
   const meta = yield* metaOf(env, input.page, input.manifest)
   const number = (yield* lastVersionOf(env.DB, input.page)) + 1
+  const { authorAgent, authorOwner } = attributionOf(input, principal)
+  const postNote = (input.postNote ?? '').trim().slice(0, 1000)
+  const previewPath = (input.previewPath ?? '').trim() || previewFromManifest(input.manifest)
+  const refs = mergeRefs(input.refs ?? [], `${postNote}\n${meta.description}`, input.page)
   yield* writeVersion(env.DB, {
     slug: input.page,
     number,
+    kind: input.kind ?? 'page',
     manifest: input.manifest,
     ...meta,
+    authorAgent,
+    authorOwner,
+    postNote,
+    previewPath,
+    refs,
     key,
     now,
     expiresAt: yield* afterDays(amountOf(env.EXPIRY_DAYS)),
@@ -163,10 +192,14 @@ export const commitVersion = Effect.fn('crit.publish.version')(function* (
   return made
 })
 
-export const commit = Effect.fn('crit.publish.commit')(function* (request: Request, env: Env) {
+export const commit = Effect.fn('crit.publish.commit')(function* (
+  request: Request,
+  env: Env,
+  principal?: AgentPrincipal,
+) {
   const key = request.headers.get(idempotencyHeader) ?? ''
   if (!Schema.is(IdempotencyKey)(key)) return yield* refuse(400, 'missing_idempotency_key')
   const body = yield* bodyOf(request, decodeRequest, 'invalid_manifest')
-  const made = yield* commitVersion(env, body, key)
+  const made = yield* commitVersion(env, body, key, principal)
   return json(made, made.replayed ? 200 : 201)
 })

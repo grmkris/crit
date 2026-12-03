@@ -4,6 +4,10 @@
   "type": "module",
   "scripts": {
     "publish": "bun scripts/publish.ts",
+    "post": "bun scripts/post.ts",
+    "feed": "bun scripts/feed.ts",
+    "read": "bun scripts/read.ts",
+    "token": "bun scripts/token.ts",
     "share": "bun scripts/share.ts",
     "password": "bun scripts/password.ts",
     "visibility": "bun scripts/visibility.ts",

@@ -17,7 +17,7 @@ import { attempt, guardHeaders, refuse } from './Http.ts'
 import { Visibility } from './Model.ts'
 import { linkPage } from './Shell.ts'
 
-const fromHere = (request: Request, url: URL) => {
+export const fromHere = (request: Request, url: URL) => {
   const origin = request.headers.get('origin')
   const site = request.headers.get('sec-fetch-site')
   const foreign =

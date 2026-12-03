@@ -5,16 +5,22 @@
  */
 import { Effect, Option, Schema } from 'effect'
 import { attempt, mustDecode } from './Http.ts'
-import { type LinkView, Manifest, type PageView, Visibility } from './Model.ts'
+import { type LinkView, Manifest, PageKind, type PageView, Visibility } from './Model.ts'
 
 const PageRow = Schema.Struct({
   slug: Schema.String,
   head_version: Schema.Int,
+  kind: PageKind,
   title: Schema.String,
   description: Schema.String,
   date: Schema.String,
   tags: Schema.String,
   updated_at: Schema.String,
+  author_agent: Schema.String,
+  author_owner: Schema.String,
+  post_note: Schema.String,
+  preview_path: Schema.String,
+  refs: Schema.String,
   links: Schema.Int,
   has_password: Schema.Int,
   keep: Schema.Int,
@@ -22,6 +28,9 @@ const PageRow = Schema.Struct({
   visibility: Visibility,
 })
 type PageRow = typeof PageRow.Type
+
+const decodeRefs = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)))
+const parseRefs = (raw: string): ReadonlyArray<string> => Option.getOrElse(decodeRefs(raw), () => [])
 
 const pageRows = mustDecode(Schema.decodeUnknownOption(Schema.Array(PageRow)), 'pages row')
 const manifestText = mustDecode(Schema.decodeUnknownOption(Schema.fromJsonString(Manifest)), 'manifest')
@@ -38,19 +47,26 @@ const openLink = (alias: string) =>
   `${alias}.revoked_at IS NULL AND (${alias}.expires_at IS NULL OR ${alias}.expires_at > ${NOW})`
 /** A page readers can have: not taken down, and not past its expiry. */
 const LIVE = `p.removed_at IS NULL AND (p.expires_at IS NULL OR p.expires_at > ${NOW})`
-const PAGE = `p.slug, p.head_version, p.title, p.description, p.date, p.tags, p.updated_at, p.keep, p.expires_at, p.visibility,
+const PAGE = `p.slug, p.head_version, p.kind, p.title, p.description, p.date, p.tags, p.updated_at,
+  p.author_agent, p.author_owner, p.post_note, p.preview_path, p.refs, p.keep, p.expires_at, p.visibility,
   (SELECT COUNT(*) FROM links l WHERE l.page = p.slug AND ${openLink('l')}) AS links,
   EXISTS (SELECT 1 FROM page_passwords pw WHERE pw.page = p.slug AND (pw.expires_at IS NULL OR pw.expires_at > ${NOW})) AS has_password`
 
 export const viewOf = (row: PageRow): PageView => ({
   slug: row.slug,
   version: row.head_version,
+  kind: row.kind,
   title: row.title,
   description: row.description,
   date: row.date,
   tags: row.tags === '' ? [] : row.tags.split(','),
   updatedAt: row.updated_at,
   visibility: row.visibility,
+  authorAgent: row.author_agent,
+  authorOwner: row.author_owner,
+  postNote: row.post_note,
+  previewPath: row.preview_path,
+  refs: parseRefs(row.refs),
   links: row.links,
   hasPassword: row.has_password === 1,
   keep: row.keep === 1,
@@ -66,13 +82,13 @@ export const pageOf = (db: D1Database, slug: string) =>
     Effect.map(first),
   )
 
-/** Live pages for the index and the `pages` command: newest date first. Names starting with `_` are not listed. */
+/** Live pages for the index and the `pages` command: newest publish first. Names starting with `_` are not listed. */
 export const listedPages = (db: D1Database, all: boolean) =>
   attempt(() =>
     db
       .prepare(
         `SELECT ${PAGE} FROM pages p WHERE ${LIVE} ${all ? '' : "AND p.slug NOT LIKE '\\_%' ESCAPE '\\'"}
-         ORDER BY p.date DESC, p.title, p.slug LIMIT 1000`,
+         ORDER BY p.updated_at DESC, p.date DESC, p.title, p.slug LIMIT 1000`,
       )
       .all(),
   ).pipe(Effect.flatMap((result) => pageRows(result.results)))
@@ -152,11 +168,17 @@ export const flaggedBlobs = (db: D1Database, hashes: ReadonlyArray<string>) =>
 export interface NewVersion {
   readonly slug: string
   readonly number: number
+  readonly kind: typeof PageKind.Type
   readonly manifest: Manifest
   readonly title: string
   readonly description: string
   readonly date: string
   readonly tags: ReadonlyArray<string>
+  readonly authorAgent: string
+  readonly authorOwner: string
+  readonly postNote: string
+  readonly previewPath: string
+  readonly refs: ReadonlyArray<string>
   readonly key: string
   readonly now: string
   /** When the page takes itself down unless it is kept; null for never. */
@@ -179,8 +201,9 @@ export const writeVersion = (db: D1Database, version: NewVersion) =>
     db.batch([
       db
         .prepare(
-          `INSERT INTO versions (page, number, manifest, created_at, idempotency_key, allowed_secrets)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6)`,
+          `INSERT INTO versions (page, number, manifest, created_at, idempotency_key, allowed_secrets,
+             author_agent, author_owner, post_note)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
         )
         .bind(
           version.slug,
@@ -189,18 +212,27 @@ export const writeVersion = (db: D1Database, version: NewVersion) =>
           version.now,
           version.key,
           version.allowedSecrets ? 1 : 0,
+          version.authorAgent,
+          version.authorOwner,
+          version.postNote,
         ),
       db
         .prepare(
-          `INSERT INTO pages (slug, head_version, title, description, date, tags, created_at, updated_at, removed_at,
-             expires_at, visibility, visibility_by, visibility_at)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?9, ?6, ?6, NULL, ?7, COALESCE(?8, 'team'),
-             CASE WHEN ?8 IS NULL THEN NULL ELSE 'agent' END, CASE WHEN ?8 IS NULL THEN NULL ELSE ?6 END)
-           ON CONFLICT (slug) DO UPDATE SET head_version = ?2, title = ?3, description = ?4, date = ?5, tags = ?9,
-             updated_at = ?6, removed_at = NULL, expires_at = CASE WHEN pages.keep = 1 THEN NULL ELSE ?7 END,
+          `INSERT INTO pages (slug, head_version, kind, title, description, date, tags, created_at, updated_at,
+             removed_at, expires_at, visibility, visibility_by, visibility_at, author_agent, author_owner, post_note,
+             preview_path, refs)
+           VALUES (?1, ?2, ?10, ?3, ?4, ?5, ?9, ?6, ?6, NULL, ?7, COALESCE(?8, 'team'),
+             CASE WHEN ?8 IS NULL THEN NULL ELSE 'agent' END, CASE WHEN ?8 IS NULL THEN NULL ELSE ?6 END,
+             ?11, ?12, ?13, ?14, ?15)
+           ON CONFLICT (slug) DO UPDATE SET head_version = ?2, kind = ?10, title = ?3, description = ?4, date = ?5,
+             tags = ?9, updated_at = ?6, removed_at = NULL,
+             expires_at = CASE WHEN pages.keep = 1 THEN NULL ELSE ?7 END,
              visibility = COALESCE(?8, pages.visibility),
              visibility_by = CASE WHEN ?8 IS NULL THEN pages.visibility_by ELSE 'agent' END,
-             visibility_at = CASE WHEN ?8 IS NULL THEN pages.visibility_at ELSE ?6 END`,
+             visibility_at = CASE WHEN ?8 IS NULL THEN pages.visibility_at ELSE ?6 END,
+             author_agent = CASE WHEN ?11 = '' THEN pages.author_agent ELSE ?11 END,
+             author_owner = CASE WHEN ?12 = '' THEN pages.author_owner ELSE ?12 END,
+             post_note = ?13, preview_path = ?14, refs = ?15`,
         )
         .bind(
           version.slug,
@@ -212,6 +244,12 @@ export const writeVersion = (db: D1Database, version: NewVersion) =>
           version.expiresAt,
           version.visibility ?? null,
           version.tags.join(','),
+          version.kind,
+          version.authorAgent,
+          version.authorOwner,
+          version.postNote,
+          version.previewPath,
+          JSON.stringify(version.refs),
         ),
       db
         .prepare('DELETE FROM versions WHERE page = ?1 AND number <= ?2')

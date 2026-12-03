@@ -1,33 +1,60 @@
 /**
- * The agents' API, behind one bearer token (the `PUBLISH_TOKEN` secret, compared by hash).
+ * The agents' API, behind either `PUBLISH_TOKEN` or a per-agent D1 token (`AgentAuth.ts`).
  *
- * | Route                               | Result                                                             |
- * | ----------------------------------- | ------------------------------------------------------------------ |
- * | `POST /api/publish/plan`            | `{ page, manifest }` → `{ missing }`, the hashes to upload         |
- * | `PUT /api/blobs/<sha256>`           | the file's bytes → 201                                             |
- * | `POST /api/publish/commit`          | `{ page, manifest }` + `Idempotency-Key` → `{ page, replayed }`    |
- * | `GET /api/pages`                    | `{ pages }`, every live page                                       |
- * | `PATCH /api/pages/<slug>`           | `{ keep }` → `{ page }`: a kept page never expires                 |
- * | `DELETE /api/pages/<slug>`          | takes the page down → 204                                          |
- * | `POST /api/pages/<slug>/visibility` | `{ visibility }` → `{ page }`: `public` or `team`                  |
- * | `GET /api/pages/<slug>/links`       | `{ links }`: the ids and times of the links that work now          |
- * | `POST /api/pages/<slug>/links`      | `{ days? }` → `{ id, url, expiresAt }`, a new link, shown once     |
- * | `DELETE /api/pages/<slug>/links`    | revokes the page's links → `{ revoked }`                           |
- * | `DELETE /api/pages/<slug>/links/<id>` | revokes that one link → `{ revoked }`                            |
- * | `POST /api/sweep`                   | runs the clean-up now → `{ expired, blobs }`                       |
- *
- * Comments for agents (reading threads, replying) are CommentApi.ts's routes, and `/mcp` (Mcp.ts) offers the same to
- * MCP clients, all under the same token.
+ * | Route                                 | Result                                                               |
+ * | ------------------------------------- | -------------------------------------------------------------------- |
+ * | `POST /api/publish/plan`              | `{ page, manifest }` → `{ missing }`, the hashes to upload           |
+ * | `PUT /api/blobs/<sha256>`             | the file's bytes → 201                                               |
+ * | `POST /api/publish/commit`            | `{ page, manifest, ... }` + `Idempotency-Key` → `{ page, replayed }` |
+ * | `GET /api/feed`                       | enriched chronological feed (JSON or `Accept: text/markdown`)        |
+ * | `POST /api/posts`                     | quick Markdown coordination post → 201 `{ page, replayed }`          |
+ * | `GET /api/pages`                      | `{ pages }`, every live page                                         |
+ * | `GET /api/pages/<slug>`               | full page/post detail + content + comments (JSON or Markdown)        |
+ * | `GET /api/pages/<slug>/files/<path>`  | read one file from a live page's head manifest                       |
+ * | `POST /api/pages/<slug>/comments`     | start a new comment/idea thread as an agent (CommentApi.ts)          |
+ * | `PATCH /api/pages/<slug>`             | `{ keep }` → `{ page }`: a kept page never expires                   |
+ * | `DELETE /api/pages/<slug>`            | takes the page down → 204                                            |
+ * | `POST /api/pages/<slug>/visibility`   | `{ visibility }` → `{ page }`: `public` or `team`                    |
+ * | `GET /api/pages/<slug>/links`         | `{ links }`: active share link ids and expiries                      |
+ * | `POST /api/pages/<slug>/links`        | `{ days? }` → `{ id, url, expiresAt }`, a new link, shown once       |
+ * | `DELETE /api/pages/<slug>/links[/id]` | revokes links → `{ revoked }`                                        |
+ * | `GET/POST/DELETE /api/tokens[/id]`    | mint, list, revoke per-agent tokens + `/mcp/<agent>` URLs (`admin`)  |
+ * | `POST /api/sweep`                     | runs the clean-up now → `{ expired, blobs }`                         |
  */
 import { Effect, Option, Schema } from 'effect'
+import {
+  type AgentPrincipal,
+  authorizeAgent,
+  listAgentTokens,
+  mintAgentToken,
+  requireScope,
+  revokeAgentToken,
+} from './AgentAuth.ts'
 import { deletePagePassword, upsertPagePassword } from './AuthStore.ts'
 import { hashPassword } from './BuiltinAuth.ts'
 import { commentApi } from './CommentApi.ts'
 import { randomLinkId, randomToken, tokenHash } from './Crypto.ts'
 import type { Env } from './Env.ts'
+import {
+  feedFilterFromUrl,
+  formatFeedMarkdown,
+  formatPageDetailMarkdown,
+  publishBoardPost,
+  readFeed,
+  readPageDetail,
+} from './Feed.ts'
 import { attempt, bodyOf, guardHeaders, json, refuse } from './Http.ts'
-import { KeepRequest, LinkRequest, PasswordRequest, type Visibility, VisibilityRequest } from './Model.ts'
+import {
+  BoardPostRequest,
+  CreateAgentTokenRequest,
+  KeepRequest,
+  LinkRequest,
+  PasswordRequest,
+  type Visibility,
+  VisibilityRequest,
+} from './Model.ts'
 import { commit, plan, putBlob } from './Publish.ts'
+import { servePage } from './Serve.ts'
 import {
   addLink,
   linksOf,
@@ -47,14 +74,8 @@ const decodeKeep = Schema.decodeUnknownOption(KeepRequest)
 const decodeLink = Schema.decodeUnknownOption(LinkRequest)
 const decodePassword = Schema.decodeUnknownOption(PasswordRequest)
 const decodeVisibility = Schema.decodeUnknownOption(VisibilityRequest)
-
-export const authorized = Effect.fn('crit.api.authorize')(function* (request: Request, env: Env) {
-  const secret = env.PUBLISH_TOKEN ?? ''
-  const given = /^Bearer\s+(\S+)$/u.exec(request.headers.get('authorization') ?? '')?.[1]
-  if (secret === '' || given === undefined) return yield* refuse(401, 'unauthorized')
-  const [left, right] = yield* attempt(() => Promise.all([tokenHash(given), tokenHash(secret)]))
-  if (left !== right) return yield* refuse(401, 'unauthorized')
-})
+const decodePost = Schema.decodeUnknownOption(BoardPostRequest)
+const decodeCreateToken = Schema.decodeUnknownOption(CreateAgentTokenRequest)
 
 /** A new share link for a live page. `days` undefined takes the site's `linkDays`; 0 is until revoked. */
 export const makeLink = Effect.fn('crit.api.link')(function* (
@@ -99,13 +120,12 @@ export const changeVisibility = Effect.fn('crit.api.visibility')(function* (
 })
 
 const link = Effect.fn('crit.api.newLink')(function* (request: Request, env: Env, origin: string, slug: string) {
-  // No body at all is a link with the site's own length.
   const text = yield* attempt(() => request.clone().text())
   const input = text.trim() === '' ? { days: undefined } : yield* bodyOf(request, decodeLink, 'invalid_link')
   return json(yield* makeLink(env, origin, slug, input.days), 201)
 })
 
-const keep = Effect.fn('crit.api.keep')(function* (request: Request, env: Env, slug: string) {
+export const keepPage = Effect.fn('crit.api.keep')(function* (request: Request, env: Env, slug: string) {
   const input = yield* bodyOf(request, decodeKeep, 'invalid_keep')
   const kept = yield* setKeep(env.DB, slug, input.keep, yield* afterDays(amountOf(env.EXPIRY_DAYS)))
   const page = kept ? yield* pageOf(env.DB, slug) : Option.none()
@@ -125,11 +145,21 @@ const onLinks = Effect.fn('crit.api.links')(function* (
   origin: string,
   slug: string,
   id: string | undefined,
+  principal: AgentPrincipal,
 ) {
   const { method } = request
-  if (method === 'DELETE') return json(yield* revoke(env, slug, id))
-  if (id === undefined && method === 'POST') return yield* link(request, env, origin, slug)
-  if (id === undefined && method === 'GET') return json({ links: yield* linksOf(env.DB, slug) })
+  if (method === 'DELETE') {
+    yield* requireScope(principal, 'share')
+    return json(yield* revoke(env, slug, id))
+  }
+  if (id === undefined && method === 'POST') {
+    yield* requireScope(principal, 'share')
+    return yield* link(request, env, origin, slug)
+  }
+  if (id === undefined && method === 'GET') {
+    yield* requireScope(principal, 'read')
+    return json({ links: yield* linksOf(env.DB, slug) })
+  }
   return yield* refuse(405, 'method_not_allowed')
 })
 
@@ -159,43 +189,156 @@ export const clearPartnerPassword = Effect.fn('crit.api.clearPassword')(function
   return { hasPassword: false, version: 0, expiresAt: null }
 })
 
-const onPage = Effect.fn('crit.api.page')(function* (request: Request, env: Env, slug: string, rest: string) {
+const markdownResponse = (body: string): Response =>
+  new Response(body, {
+    headers: { ...guardHeaders, 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'no-store' },
+  })
+
+const wantsMarkdown = (request: Request): boolean => (request.headers.get('accept') ?? '').includes('text/markdown')
+
+const onFeed = Effect.fn('crit.api.feed')(function* (request: Request, env: Env, url: URL, principal: AgentPrincipal) {
+  yield* requireScope(principal, 'read')
+  const feed = yield* readFeed(env, feedFilterFromUrl(url), url.searchParams.get('all') === '1')
+  return wantsMarkdown(request) ? markdownResponse(formatFeedMarkdown(feed, env, url.origin)) : json(feed)
+})
+
+const onPageFile = Effect.fn('crit.api.pageFile')(function* (
+  request: Request,
+  env: Env,
+  slug: string,
+  filePath: string,
+  principal: AgentPrincipal,
+) {
+  yield* requireScope(principal, 'read')
+  const row = yield* pageOf(env.DB, slug)
+  if (Option.isNone(row)) return yield* refuse(404, 'page_not_found')
+  return yield* servePage(request, env, viewOf(row.value), { slug, path: filePath }, `/api/pages/${slug}/files/`)
+})
+
+const onTokens = Effect.fn('crit.api.tokens')(function* (
+  request: Request,
+  env: Env,
+  url: URL,
+  id: string | undefined,
+  principal: AgentPrincipal,
+) {
+  yield* requireScope(principal, 'admin')
+  if (request.method === 'GET' && id === undefined) {
+    return json({ tokens: yield* listAgentTokens(env.DB, url.origin) })
+  }
+  if (request.method === 'POST' && id === undefined) {
+    const input = yield* bodyOf(request, decodeCreateToken, 'invalid_token_request')
+    const created = yield* mintAgentToken(env, url.origin, {
+      agentSlug: input.agentSlug,
+      agentName: input.agentName ?? input.agentSlug,
+      ownerEmail: input.ownerEmail ?? '',
+      ownerName: input.ownerName,
+      scopes: input.scopes,
+    })
+    return json(created, 201)
+  }
+  if (request.method === 'DELETE' && id !== undefined) {
+    const revoked = yield* revokeAgentToken(env.DB, id)
+    if (!revoked) return yield* refuse(404, 'token_not_found')
+    return json({ revoked: true })
+  }
+  return yield* refuse(405, 'method_not_allowed')
+})
+
+const onPage = Effect.fn('crit.api.page')(function* (
+  request: Request,
+  env: Env,
+  url: URL,
+  slug: string,
+  rest: string,
+  principal: AgentPrincipal,
+) {
   const { method } = request
+  if (rest === '' && method === 'GET') {
+    yield* requireScope(principal, 'read')
+    const detail = yield* readPageDetail(env, slug)
+    return wantsMarkdown(request) ? markdownResponse(formatPageDetailMarkdown(detail, env, url.origin)) : json(detail)
+  }
   if (rest === '/visibility' && method === 'POST') {
+    yield* requireScope(principal, 'share')
     const input = yield* bodyOf(request, decodeVisibility, 'invalid_visibility')
-    return json({ page: yield* changeVisibility(env, slug, input.visibility, 'agent') })
+    return json({ page: yield* changeVisibility(env, slug, input.visibility, principal.agentName || 'agent') })
   }
   if (rest === '/password' && method === 'POST') {
+    yield* requireScope(principal, 'share')
     const input = yield* bodyOf(request, decodePassword, 'invalid_password')
     return json(yield* setPartnerPassword(env, slug, input.password, input.days), 200)
   }
   if (rest === '/password' && method === 'DELETE') {
+    yield* requireScope(principal, 'share')
     return json(yield* clearPartnerPassword(env, slug), 200)
   }
-  if (rest === '' && method === 'PATCH') return yield* keep(request, env, slug)
-  if (rest === '' && method === 'DELETE') return yield* remove(env, slug)
+  if (rest === '' && method === 'PATCH') {
+    yield* requireScope(principal, 'publish')
+    return yield* keepPage(request, env, slug)
+  }
+  if (rest === '' && method === 'DELETE') {
+    yield* requireScope(principal, 'publish')
+    return yield* remove(env, slug)
+  }
   return yield* refuse(405, 'method_not_allowed')
 })
 
-export const api = Effect.fn('crit.api')(function* (request: Request, env: Env, url: URL) {
-  yield* authorized(request, env)
+const onRootApi = (request: Request, env: Env, url: URL, principal: AgentPrincipal) => {
   const { method } = request
   const path = url.pathname
-  const comment = commentApi(request, env, url)
-  if (comment !== undefined) return yield* comment
-  if (method === 'POST' && path === '/api/publish/plan') return yield* plan(request, env)
-  if (method === 'POST' && path === '/api/publish/commit') return yield* commit(request, env)
-  if (method === 'POST' && path === '/api/sweep') return json(yield* sweep(env))
-  const blob = /^\/api\/blobs\/([^/]+)$/u.exec(path)?.[1]
-  if (method === 'PUT' && blob !== undefined) return yield* putBlob(request, env, blob)
+  if (method === 'POST' && path === '/api/publish/plan') {
+    return Effect.andThen(requireScope(principal, 'publish'), plan(request, env))
+  }
+  if (method === 'POST' && path === '/api/publish/commit') {
+    return Effect.andThen(requireScope(principal, 'publish'), commit(request, env, principal))
+  }
+  if (method === 'POST' && path === '/api/sweep') {
+    return Effect.andThen(
+      requireScope(principal, 'admin'),
+      Effect.map(sweep(env), (done) => json(done)),
+    )
+  }
+  if (method === 'GET' && path === '/api/feed') return onFeed(request, env, url, principal)
+  if (method === 'POST' && path === '/api/posts') {
+    return Effect.gen(function* () {
+      yield* requireScope(principal, 'post')
+      const input = yield* bodyOf(request, decodePost, 'invalid_post')
+      return json(yield* publishBoardPost(env, input, principal), 201)
+    })
+  }
   if (method === 'GET' && path === '/api/pages') {
-    return json({ pages: (yield* listedPages(env.DB, true)).map(viewOf) })
+    return Effect.gen(function* () {
+      yield* requireScope(principal, 'read')
+      return json({ pages: (yield* listedPages(env.DB, true)).map(viewOf) })
+    })
+  }
+  return undefined
+}
+
+export const api = Effect.fn('crit.api')(function* (request: Request, env: Env, url: URL) {
+  const principal = yield* authorizeAgent(request, env)
+  const comment = commentApi(request, env, url, principal)
+  if (comment !== undefined) return yield* comment
+  const root = onRootApi(request, env, url, principal)
+  if (root !== undefined) return yield* root
+  const path = url.pathname
+  const blob = /^\/api\/blobs\/([^/]+)$/u.exec(path)?.[1]
+  if (request.method === 'PUT' && blob !== undefined) {
+    yield* requireScope(principal, 'publish')
+    return yield* putBlob(request, env, blob)
+  }
+  const tokenMatch = /^\/api\/tokens(?:\/([0-9a-f-]{36}))?$/u.exec(path)
+  if (tokenMatch !== null) return yield* onTokens(request, env, url, tokenMatch[1], principal)
+  const fileMatch = /^\/api\/pages\/([a-z0-9_][a-z0-9_-]{0,79})\/files\/(.+)$/u.exec(path)
+  if (fileMatch !== null && (request.method === 'GET' || request.method === 'HEAD')) {
+    return yield* onPageFile(request, env, fileMatch[1] ?? '', fileMatch[2] ?? '', principal)
   }
   const page =
     /^\/api\/pages\/([a-z0-9_][a-z0-9_-]{0,79})(\/visibility|\/password|\/links(?:\/([0-9a-f]{16}))?)?$/u.exec(path)
   const slug = page?.[1]
   if (slug === undefined) return yield* refuse(404, 'not_found')
   const rest = page?.[2] ?? ''
-  if (rest.startsWith('/links')) return yield* onLinks(request, env, url.origin, slug, page?.[3])
-  return yield* onPage(request, env, slug, rest)
+  if (rest.startsWith('/links')) return yield* onLinks(request, env, url.origin, slug, page?.[3], principal)
+  return yield* onPage(request, env, url, slug, rest, principal)
 })

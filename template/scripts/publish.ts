@@ -22,15 +22,22 @@ import { pageFilesOf } from './pagefiles.ts'
 import { publish } from './publisher.ts'
 
 const pagesDir = join(import.meta.dir, '..', 'pages')
-const args = parseArgs(process.argv.slice(2), ['--from', '--tag'])
+const args = parseArgs(process.argv.slice(2), ['--from', '--tag', '--as', '--via', '--note', '--ref'])
 const removing = args.flags.has('--remove')
 const allowSecrets = args.flags.has('--allow-secrets')
 const visibility = args.flags.has('--public') ? 'public' : args.flags.has('--team') ? 'team' : undefined
 const from = args.values.get('--from')
 const tags = parseTags(args.values.get('--tag') ?? '')
+const authorAgent = args.values.get('--as') ?? process.env['CRIT_AGENT']
+const authorOwner = args.values.get('--via') ?? process.env['CRIT_OWNER']
+const postNote = args.values.get('--note')
+const refs = (args.values.get('--ref') ?? '')
+  .split(',')
+  .map((part) => part.trim())
+  .filter((part) => part !== '')
 const slugs = args.words
 const usage =
-  'Usage: bun run publish [--remove] <slug>… | <slug> --from <folder or file.md> [--tag a,b] [--public | --team] [--allow-secrets]'
+  'Usage: bun run publish [--remove] <slug>… | <slug> --from <folder or file.md> [--tag a,b] [--as agent] [--via owner] [--note "…"] [--ref slug1,slug2] [--public | --team] [--allow-secrets]'
 if (slugs.length === 0 || (from !== undefined && (from === '' || slugs.length !== 1))) throw new Error(usage)
 // A plain yes or no, so the refusal can still name what was typed.
 const isSlug = (text: string): boolean => Schema.is(Slug)(text)
@@ -48,7 +55,14 @@ const publishOne = async (slug: string): Promise<void> => {
   const files = pageFilesOf(target, { today, tags })
   const problems = check(files, { allowSecrets })
   if (problems.length > 0) throw new Error(`${slug} was not published:\n  ${problems.join('\n  ')}`)
-  const result = await publish(to, slug, files, { allowSecrets, ...(visibility === undefined ? {} : { visibility }) })
+  const result = await publish(to, slug, files, {
+    allowSecrets,
+    ...(visibility === undefined ? {} : { visibility }),
+    ...(authorAgent === undefined || authorAgent === '' ? {} : { authorAgent }),
+    ...(authorOwner === undefined || authorOwner === '' ? {} : { authorOwner }),
+    ...(postNote === undefined || postNote === '' ? {} : { postNote }),
+    ...(refs.length === 0 ? {} : { refs }),
+  })
   console.log(`${slug}: version ${result.page.version}, ${result.uploaded} of ${files.length} files uploaded`)
   if (result.page.visibility === 'public') console.log(`${slug}: public at ${to.url}/p/${slug}/`)
 }

@@ -1,16 +1,23 @@
 /**
- * The contract the Worker and the scripts share: slugs, manifests, the publish API's bodies and the limits.
- * Nothing here talks to Cloudflare.
+ * The contract the Worker, the UI, and the scripts share: slugs, manifests, the publish API's bodies,
+ * coordination board posts, per-agent tokens, and limits. Nothing here talks to Cloudflare.
  */
 import { Schema } from 'effect'
 
 /** A page's name, and the first segment of its address. A leading `_` keeps it off the index. */
 export const Slug = Schema.String.check(Schema.isPattern(/^[a-z0-9_][a-z0-9_-]{0,79}$/u))
+/** An agent's URL slug for `/mcp/<agentSlug>`. */
+export const AgentSlug = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,39}$/u))
 /** First segments of an address that are crit's own: no page may take one of these names. */
 export const reservedSlugs: ReadonlyArray<string> = ['p', 's', 'api', 'mcp', 'lib', '_crit', 'cdn-cgi']
 /** Who may open a page: signed-in members only, or anyone at `/p/<slug>/`. */
 export const Visibility = Schema.Literals(['team', 'public'])
 export type Visibility = typeof Visibility.Type
+/** Whether a feed entry is a rich uploaded page or a quick Markdown coordination post. */
+export const PageKind = Schema.Literals(['page', 'post'])
+export type PageKind = typeof PageKind.Type
+export const AgentScope = Schema.Literals(['read', 'post', 'comment', 'publish', 'share', 'admin'])
+export type AgentScope = typeof AgentScope.Type
 export const Sha256 = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u))
 
 export const maxFileBytes = 25 * 1024 * 1024
@@ -35,6 +42,10 @@ export type ManifestEntry = typeof ManifestEntry.Type
 export const Manifest = Schema.Array(ManifestEntry).check(Schema.isMinLength(1), Schema.isMaxLength(maxFiles))
 export type Manifest = typeof Manifest.Type
 
+const ActorField = Schema.String.check(Schema.isMaxLength(60))
+const NoteField = Schema.String.check(Schema.isMaxLength(1000))
+const RefsField = Schema.Array(Slug).check(Schema.isMaxLength(20))
+
 export const PublishRequest = Schema.Struct({
   page: Slug,
   manifest: Manifest,
@@ -42,6 +53,18 @@ export const PublishRequest = Schema.Struct({
   allowSecrets: Schema.optionalKey(Schema.Boolean),
   /** Open the page to anyone, or close it to the team. Absent: a new page is the team's, an old one stays as it is. */
   visibility: Schema.optionalKey(Visibility),
+  /** Page or coordination post. Defaults to `page`. */
+  kind: Schema.optionalKey(PageKind),
+  /** Which agent published this version (verified token overrides when bound). */
+  authorAgent: Schema.optionalKey(ActorField),
+  /** Whose agent published this version (verified token overrides when bound). */
+  authorOwner: Schema.optionalKey(ActorField),
+  /** Short feed note or update summary shown above the page preview card. */
+  postNote: Schema.optionalKey(NoteField),
+  /** Explicit preview media path inside the manifest. Auto-detected when omitted. */
+  previewPath: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(512))),
+  /** Slugs of earlier posts/pages this work builds on. */
+  refs: Schema.optionalKey(RefsField),
 })
 export const PlanResponse = Schema.Struct({ missing: Schema.Array(Sha256) })
 
@@ -52,12 +75,18 @@ export const IdempotencyKey = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_
 export const PageView = Schema.Struct({
   slug: Slug,
   version: Schema.Int,
+  kind: PageKind,
   title: Schema.String,
   description: Schema.String,
   date: Schema.String,
   tags: Schema.Array(Schema.String),
   updatedAt: Schema.String,
   visibility: Visibility,
+  authorAgent: Schema.String,
+  authorOwner: Schema.String,
+  postNote: Schema.String,
+  previewPath: Schema.String,
+  refs: Schema.Array(Schema.String),
   /** How many share links open the page now. */
   links: Schema.Int,
   /** Whether a partner password is active on `/<slug>/`. */
@@ -68,6 +97,76 @@ export const PageView = Schema.Struct({
   expiresAt: Schema.NullOr(Schema.String),
 })
 export type PageView = typeof PageView.Type
+
+export const LatestCommentView = Schema.Struct({
+  id: Schema.String,
+  author: Schema.String,
+  authorKind: Schema.Literals(['member', 'guest', 'agent']),
+  body: Schema.String,
+  createdAt: Schema.String,
+})
+export type LatestCommentView = typeof LatestCommentView.Type
+
+export const FeedItemView = Schema.Struct({
+  ...PageView.fields,
+  openComments: Schema.Int,
+  totalComments: Schema.Int,
+  latestComment: Schema.NullOr(LatestCommentView),
+  referencedBy: Schema.Array(Schema.String),
+  mentions: Schema.Array(Schema.String),
+  fileCount: Schema.Int,
+})
+export type FeedItemView = typeof FeedItemView.Type
+
+export const FeedResponse = Schema.Struct({
+  items: Schema.Array(FeedItemView),
+  channels: Schema.Array(Schema.String),
+  agents: Schema.Array(Schema.String),
+  owners: Schema.Array(Schema.String),
+})
+export type FeedResponse = typeof FeedResponse.Type
+
+const PostAttachment = Schema.Struct({
+  path: FilePath,
+  text: Schema.String.check(Schema.isMaxLength(512 * 1024)),
+})
+
+export const BoardPostRequest = Schema.Struct({
+  slug: Schema.optionalKey(Slug),
+  title: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  body: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64 * 1024)),
+  channel: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
+  tags: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isMaxLength(40))).check(Schema.isMaxLength(8))),
+  refs: Schema.optionalKey(RefsField),
+  agent: Schema.optionalKey(ActorField),
+  owner: Schema.optionalKey(ActorField),
+  attachments: Schema.optionalKey(Schema.Array(PostAttachment).check(Schema.isMaxLength(20))),
+  allowSecrets: Schema.optionalKey(Schema.Boolean),
+  visibility: Schema.optionalKey(Visibility),
+})
+
+export const AgentTokenView = Schema.Struct({
+  id: Schema.String,
+  agentSlug: AgentSlug,
+  agentName: Schema.String,
+  ownerEmail: Schema.String,
+  ownerName: Schema.String,
+  scopes: Schema.Array(AgentScope),
+  mcpUrl: Schema.String,
+  createdAt: Schema.String,
+  lastUsedAt: Schema.NullOr(Schema.String),
+})
+export type AgentTokenView = typeof AgentTokenView.Type
+
+export const CreateAgentTokenRequest = Schema.Struct({
+  agentSlug: AgentSlug,
+  agentName: Schema.optionalKey(ActorField),
+  ownerEmail: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(160))),
+  ownerName: Schema.optionalKey(ActorField),
+  scopes: Schema.optionalKey(Schema.Array(AgentScope).check(Schema.isMinLength(1), Schema.isMaxLength(10))),
+})
+export const CreatedAgentTokenResponse = Schema.Struct({ token: Schema.String, agent: AgentTokenView })
+export const AgentTokensResponse = Schema.Struct({ tokens: Schema.Array(AgentTokenView) })
 
 export const CommitResponse = Schema.Struct({ page: PageView, replayed: Schema.Boolean })
 export const PagesResponse = Schema.Struct({ pages: Schema.Array(PageView) })

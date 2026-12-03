@@ -26,15 +26,16 @@ import { comments, commentsRest, guestOf, memberOf, nameOf } from './Comments.ts
 import { tokenHash } from './Crypto.ts'
 import { type Env, hasBuiltinAuth, hasTeam } from './Env.ts'
 import { type Address, addressOf, publicAddressOf, sharedAddressOf } from './Files.ts'
-import { attempt, guardHeaders, problem, text } from './Http.ts'
+import { attempt, guardHeaders, notFound, problem, text } from './Http.ts'
 import { libFile } from './Lib.ts'
-import { mcp } from './Mcp.ts'
+import { mcp, mcpAgentOf } from './Mcp.ts'
 import type { PageView } from './Model.ts'
 import { servePage } from './Serve.ts'
 import { indexPage, notHere, notice } from './Shell.ts'
 import { listedPages, pageOf, sharedPage, viewOf } from './Store.ts'
 import { sweep } from './Sweep.ts'
 import { teamControl } from './Team.ts'
+import { teamApi } from './TeamApi.ts'
 
 const reading = (request: Request) => request.method === 'GET' || request.method === 'HEAD'
 
@@ -79,6 +80,8 @@ const published = Effect.fn('crit.public')(function* (request: Request, env: Env
 
 /** The team side, for the member whose Access token was checked. */
 const team = Effect.fn('crit.team')(function* (request: Request, env: Env, url: URL, email: string) {
+  const apiRoute = teamApi(request, env, url, email)
+  if (apiRoute !== undefined) return yield* apiRoute
   const control = teamControl(request, env, url, nameOf(env, email))
   if (control !== undefined) return yield* control
   if (url.pathname === '/') {
@@ -173,7 +176,10 @@ const route = Effect.fn('crit.route')(function* (request: Request, env: Env) {
   const url = new URL(request.url)
   const path = url.pathname
   if (path.startsWith('/api/')) return yield* api(request, env, url)
-  if (path === '/mcp') return yield* mcp(request, env, url)
+  const mcpRoute = mcpAgentOf(path)
+  if (mcpRoute !== undefined) return yield* mcp(request, env, url, mcpRoute.agentSlug)
+  // Explicit 404 (never a 302 login redirect) so MCP gateways like mysi cleanly select Bearer API-key auth.
+  if (path.startsWith('/.well-known/')) return notFound()
   if (path.startsWith('/lib/')) return (reading(request) ? libFile(request, path) : undefined) ?? notHere()
   if (path.startsWith('/s/')) return yield* shared(request, env, url)
   if (path.startsWith('/p/')) return yield* published(request, env, url)

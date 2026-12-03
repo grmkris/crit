@@ -11,15 +11,19 @@
  * threads with anything written or resolved at or after that ISO time. Agents answer; they cannot resolve.
  */
 import { DateTime, Effect, Option, Schema } from 'effect'
-import { type AgentThread, AgentReply, CommentId, PageId, slugOf } from './CommentModel.ts'
+import { type AgentPrincipal, requireScope } from './AgentAuth.ts'
+import { formatActor } from './Board.ts'
+import { AgentComment, AgentReply, type AgentThread, CommentId, PageId, slugOf } from './CommentModel.ts'
 import { threadsMarkdown } from './CommentMarkdown.ts'
 import { addComment, type AgentRow, commentOf, type CommentRow, commentsFor, commentView } from './CommentStore.ts'
 import { randomId } from './Crypto.ts'
 import { type Env, hasTeam } from './Env.ts'
 import { bodyOf, guardHeaders, json, refuse } from './Http.ts'
+import { pageOf } from './Store.ts'
 import { threadsOf } from './Threads.ts'
 
 const decodeReply = Schema.decodeUnknownOption(AgentReply)
+const decodeComment = Schema.decodeUnknownOption(AgentComment)
 const Status = Schema.Literals(['open', 'resolved', 'all'])
 
 export interface ThreadFilter {
@@ -99,12 +103,24 @@ const filterOf = (url: URL) =>
     since: url.searchParams.get('since') ?? undefined,
   })
 
+const agentAuthorOf = (given: string | undefined, principal: AgentPrincipal | undefined): string => {
+  if (principal?.kind === 'agent') return formatActor(principal.agentName, principal.ownerName || principal.ownerEmail)
+  const clean = given?.trim()
+  if (clean !== undefined && clean !== '') return clean
+  if (principal !== undefined && (principal.agentName !== '' || principal.ownerName !== '')) {
+    return formatActor(principal.agentName, principal.ownerName)
+  }
+  return 'agent'
+}
+
 /** An agent's answer on a thread. Agents answer; people resolve. */
 export const replyAs = Effect.fn('crit.comments.agentReply')(function* (
   env: Env,
   id: string,
   input: typeof AgentReply.Type,
+  principal?: AgentPrincipal,
 ) {
+  if (principal !== undefined) yield* requireScope(principal, 'comment')
   if (!Schema.is(CommentId)(id)) return yield* refuse(404, 'thread_not_found')
   const parent = yield* commentOf(env.DB, id)
   if (Option.isNone(parent)) return yield* refuse(404, 'thread_not_found')
@@ -114,7 +130,7 @@ export const replyAs = Effect.fn('crit.comments.agentReply')(function* (
     slug: parent.value.slug,
     anchor: parent.value.anchor,
     anchor_text: parent.value.anchor_text,
-    author: input.name?.trim() || 'agent',
+    author: agentAuthorOf(input.name, principal),
     author_kind: 'agent',
     author_key_hash: null,
     body: input.body,
@@ -129,19 +145,72 @@ export const replyAs = Effect.fn('crit.comments.agentReply')(function* (
   return commentView(row, undefined)
 })
 
-const reply = Effect.fn('crit.comments.agentReplyRoute')(function* (request: Request, env: Env, id: string) {
-  return json(yield* replyAs(env, id, yield* bodyOf(request, decodeReply, 'invalid_reply')), 201)
+/** An agent opens a new comment/idea thread on a live page or post. Agents comment; people resolve. */
+export const commentAs = Effect.fn('crit.comments.agentComment')(function* (
+  env: Env,
+  slug: string,
+  input: typeof AgentComment.Type,
+  principal?: AgentPrincipal,
+) {
+  if (principal !== undefined) yield* requireScope(principal, 'comment')
+  const page = yield* pageOf(env.DB, slug)
+  if (Option.isNone(page)) return yield* refuse(404, 'page_not_found')
+  const row: CommentRow = {
+    id: randomId(),
+    page: slug,
+    slug,
+    anchor: input.anchor?.trim() || 'post',
+    anchor_text: (input.anchorText ?? '').trim().slice(0, 300),
+    author: agentAuthorOf(input.name, principal),
+    author_kind: 'agent',
+    author_key_hash: null,
+    body: input.body,
+    created_at: DateTime.formatIso(yield* DateTime.now),
+    parent_id: null,
+    status: 'open',
+    status_by: null,
+    status_at: null,
+    link_hash: null,
+  }
+  yield* addComment(env.DB, row)
+  return commentView(row, undefined)
+})
+
+const reply = Effect.fn('crit.comments.agentReplyRoute')(function* (
+  request: Request,
+  env: Env,
+  id: string,
+  principal?: AgentPrincipal,
+) {
+  return json(yield* replyAs(env, id, yield* bodyOf(request, decodeReply, 'invalid_reply'), principal), 201)
+})
+
+const postComment = Effect.fn('crit.comments.agentCommentRoute')(function* (
+  request: Request,
+  env: Env,
+  slug: string,
+  principal?: AgentPrincipal,
+) {
+  return json(yield* commentAs(env, slug, yield* bodyOf(request, decodeComment, 'invalid_comment'), principal), 201)
 })
 
 /** The comment routes of the agents' API, or undefined when the path is not one of them. */
-export const commentApi = (request: Request, env: Env, url: URL) => {
+export const commentApi = (request: Request, env: Env, url: URL, principal?: AgentPrincipal) => {
   const { method } = request
   const path = url.pathname
   if (path === '/api/comments' || path === '/api/comments.md') {
-    return method === 'GET' ? list(request, env, url, path.endsWith('.md')) : refuse(405, 'method_not_allowed')
+    if (method !== 'GET') return refuse(405, 'method_not_allowed')
+    return Effect.gen(function* () {
+      if (principal !== undefined) yield* requireScope(principal, 'read')
+      return yield* list(request, env, url, path.endsWith('.md'))
+    })
+  }
+  const slug = /^\/api\/pages\/([a-z0-9_][a-z0-9_-]{0,79})\/comments$/u.exec(path)?.[1]
+  if (slug !== undefined) {
+    return method === 'POST' ? postComment(request, env, slug, principal) : refuse(405, 'method_not_allowed')
   }
   const thread = /^\/api\/comments\/([^/]+)\/replies$/u.exec(path)?.[1]
   if (thread === undefined) return undefined
   if (!Schema.is(CommentId)(thread)) return refuse(404, 'thread_not_found')
-  return method === 'POST' ? reply(request, env, thread) : refuse(405, 'method_not_allowed')
+  return method === 'POST' ? reply(request, env, thread, principal) : refuse(405, 'method_not_allowed')
 }

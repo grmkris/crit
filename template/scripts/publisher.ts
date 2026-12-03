@@ -42,6 +42,10 @@ export interface PublishOptions {
   readonly allowSecrets?: boolean
   /** Open the page to anyone (`public`) or close it to the team; left out, an old page stays as it is. */
   readonly visibility?: Visibility
+  readonly authorAgent?: string
+  readonly authorOwner?: string
+  readonly postNote?: string
+  readonly refs?: ReadonlyArray<string>
 }
 
 export interface Published {
@@ -65,6 +69,10 @@ export const commit = async (
       manifest,
       ...(options.allowSecrets === true ? { allowSecrets: true } : {}),
       ...(options.visibility === undefined ? {} : { visibility: options.visibility }),
+      ...(options.authorAgent === undefined ? {} : { authorAgent: options.authorAgent }),
+      ...(options.authorOwner === undefined ? {} : { authorOwner: options.authorOwner }),
+      ...(options.postNote === undefined ? {} : { postNote: options.postNote }),
+      ...(options.refs === undefined || options.refs.length === 0 ? {} : { refs: options.refs }),
     }
     const headers = { [idempotencyHeader]: key }
     return decodeCommit(await call(to, { method: 'POST', path: '/api/publish/commit', json: request, headers }))

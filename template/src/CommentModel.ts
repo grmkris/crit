@@ -70,6 +70,13 @@ export type Reader = typeof Reader.Type
 
 export const AgentReply = Schema.Struct({ body: Body, name: Schema.optionalKey(AuthorName) })
 
+export const AgentComment = Schema.Struct({
+  body: Body,
+  anchor: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))),
+  anchorText: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(300))),
+  name: Schema.optionalKey(AuthorName),
+})
+
 /** One thread as the agents' API gives it: where it is, its first comment and the replies in order. */
 export const AgentThread = Schema.Struct({
   page: Schema.String,

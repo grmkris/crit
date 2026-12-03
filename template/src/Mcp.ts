@@ -1,13 +1,14 @@
 /**
- * `/mcp`: crit as an MCP server over Streamable HTTP, behind the publish token. Stateless: every
- * POST is one JSON-RPC message answered as JSON, with no sessions and no stream, which is all these tools need.
- * Written by hand (about 100 lines) to keep the recipe's dependencies to Alchemy, Effect and pele.
+ * `/mcp` and per-agent `/mcp/<agentSlug>`: crit as a stateless Streamable HTTP JSON-RPC 2.0 MCP server.
+ * Compatible with direct MCP clients and the `mysi` gateway (Code Mode): returns `401` with `WWW-Authenticate: Bearer`
+ * on missing/invalid tokens and never redirects.
  */
 import { Effect, Option, Schema } from 'effect'
-import { authorized } from './Api.ts'
+import { type AgentPrincipal, authorizeAgent } from './AgentAuth.ts'
 import type { Env } from './Env.ts'
-import { guardHeaders, json, type Refused, type Unavailable } from './Http.ts'
+import { guardHeaders, json, problem, type Refused, type Unavailable } from './Http.ts'
 import { tools } from './McpTools.ts'
+import { AgentSlug } from './Model.ts'
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const fallbackVersion = '2025-06-18'
@@ -32,17 +33,21 @@ const failure = (id: Id | null, code: number, message: string, status = 200) =>
   json({ jsonrpc: '2.0', id, error: { code, message } }, status)
 
 const instructions =
-  'crit holds pages for people to review. Publish a page (the team opens it signed in), share it by link or make ' +
-  'it public only when a person asked and it has no private data, read what ' +
-  'people wrote with comments_read and answer with comment_reply. People resolve threads; agents do not. Do not ' +
-  'publish status boards: publish findings, and take a page down when its question is settled.'
+  'crit is a team + agents coordination board and artifact review site. Read the stream with feed_read, fetch any ' +
+  'post or page completely with page_read, post findings or handoffs with board_post (use refs/[[slug]] to chain work), ' +
+  'publish rich HTML or Markdown pages with page_publish, start idea threads with comment_add and answer with ' +
+  'comment_reply. People resolve threads; agents do not. Only open or share pages with no private data when asked.'
 
-const initialize = (params: unknown) => {
+const initialize = (params: unknown, agentSlug: string | undefined) => {
   const asked = Option.getOrUndefined(decodeInitialize(params))?.protocolVersion ?? ''
   return {
     protocolVersion: versions.includes(asked) ? asked : fallbackVersion,
     capabilities: { tools: { listChanged: false } },
-    serverInfo: { name: 'crit', title: 'crit', version: '1.0.0' },
+    serverInfo: {
+      name: agentSlug === undefined ? 'crit' : `crit-${agentSlug}`,
+      title: agentSlug === undefined ? 'crit' : `crit (${agentSlug})`,
+      version: '2.0.0',
+    },
     instructions,
   }
 }
@@ -58,13 +63,18 @@ const listed = () => ({
 })
 
 /** A tool's answer. A refusal is the tool's own result (`isError`), so the model reads why and can correct itself. */
-const call = (env: Env, origin: string, params: unknown): Effect.Effect<unknown, Unavailable> => {
+const call = (
+  env: Env,
+  origin: string,
+  params: unknown,
+  principal: AgentPrincipal,
+): Effect.Effect<unknown, Unavailable> => {
   const asked = Option.getOrUndefined(decodeCall(params))
   const tool = tools.find((candidate) => candidate.name === asked?.name)
   if (asked === undefined || tool === undefined) {
     return Effect.succeed({ content: [{ type: 'text', text: 'No such tool.' }], isError: true })
   }
-  return tool.run(env, origin, asked.arguments ?? {}).pipe(
+  return tool.run(env, origin, asked.arguments ?? {}, principal).pipe(
     Effect.map((text) => ({ content: [{ type: 'text', text }], isError: false })),
     Effect.catchTag('Refused', (refusal: Refused) =>
       Effect.succeed({
@@ -77,22 +87,44 @@ const call = (env: Env, origin: string, params: unknown): Effect.Effect<unknown,
   )
 }
 
-export const mcp = Effect.fn('crit.mcp')(function* (request: Request, env: Env, url: URL) {
-  yield* authorized(request, env)
-  if (request.method !== 'POST') {
-    return new Response(null, { status: 405, headers: { ...guardHeaders, allow: 'POST' } })
-  }
-  const body: unknown = yield* Effect.orElseSucceed(
-    Effect.tryPromise((): Promise<unknown> => request.json()),
-    () => undefined,
-  )
-  const message = Option.getOrUndefined(decodeMessage(body))
-  if (message === undefined) return failure(null, -32_600, 'Invalid request', 400)
-  // A notification (no id) is taken and not answered.
-  if (message.id === undefined) return new Response(null, { status: 202, headers: guardHeaders })
-  if (message.method === 'initialize') return result(message.id, initialize(message.params))
-  if (message.method === 'ping') return result(message.id, {})
-  if (message.method === 'tools/list') return result(message.id, listed())
-  if (message.method === 'tools/call') return result(message.id, yield* call(env, url.origin, message.params))
-  return failure(message.id, -32_601, 'Method not found')
+/** Extracts the optional agent slug from `/mcp` or `/mcp/<agentSlug>`, or undefined when the path is not an MCP route. */
+export const mcpAgentOf = (
+  pathname: string,
+): { readonly matched: true; readonly agentSlug: string | undefined } | undefined => {
+  if (pathname === '/mcp') return { matched: true, agentSlug: undefined }
+  const match = /^\/mcp\/([^/]+)$/u.exec(pathname)
+  if (match === null) return undefined
+  const slug = match[1] ?? ''
+  return Schema.is(AgentSlug)(slug) ? { matched: true, agentSlug: slug } : undefined
+}
+
+const unauthorizedWithChallenge = (refusal: Refused): Response => {
+  const base = problem(refusal)
+  if (refusal.status !== 401) return base
+  const headers = new Headers(base.headers)
+  headers.set('www-authenticate', 'Bearer realm="crit"')
+  return new Response(base.body, { status: base.status, headers })
+}
+
+export const mcp = Effect.fn('crit.mcp')(function* (request: Request, env: Env, url: URL, agentSlug?: string) {
+  return yield* Effect.gen(function* () {
+    const principal = yield* authorizeAgent(request, env, agentSlug)
+    if (request.method !== 'POST') {
+      return new Response(null, { status: 405, headers: { ...guardHeaders, allow: 'POST' } })
+    }
+    const body: unknown = yield* Effect.orElseSucceed(
+      Effect.tryPromise((): Promise<unknown> => request.json()),
+      () => undefined,
+    )
+    const message = Option.getOrUndefined(decodeMessage(body))
+    if (message === undefined) return failure(null, -32_600, 'Invalid request', 400)
+    // A notification (no id) is taken and not answered.
+    if (message.id === undefined) return new Response(null, { status: 202, headers: guardHeaders })
+    if (message.method === 'initialize') return result(message.id, initialize(message.params, agentSlug))
+    if (message.method === 'ping') return result(message.id, {})
+    if (message.method === 'tools/list') return result(message.id, listed())
+    if (message.method === 'tools/call')
+      return result(message.id, yield* call(env, url.origin, message.params, principal))
+    return failure(message.id, -32_601, 'Method not found')
+  }).pipe(Effect.catchTag('Refused', (refusal) => Effect.succeed(unauthorizedWithChallenge(refusal))))
 })
