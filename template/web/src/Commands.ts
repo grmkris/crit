@@ -1,0 +1,214 @@
+/** `effect/ui` Commands for the crit coordination feed, viewer shell, comments, share controls, and MCP tokens. */
+import { Effect, Schema } from 'effect'
+import { Command } from 'effect/ui'
+import { Visibility } from '../../src/Model.ts'
+import { ApiClient } from './ApiClient.ts'
+import { AppMessage } from './AppModel.ts'
+
+const errMsg = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause))
+
+const runApi = <A>(run: () => Promise<A>, onSuccess: (value: A) => AppMessage) =>
+  Effect.tryPromise({ try: run, catch: (cause) => AppMessage.FailedAction({ message: errMsg(cause) }) }).pipe(
+    Effect.match({ onSuccess, onFailure: (msg) => msg }),
+  )
+
+export const LoadMe = Command.make('LoadMe', { args: {} }, () =>
+  runApi(
+    () => ApiClient.getMe(),
+    (me) => AppMessage.LoadedMe({ me }),
+  ),
+)
+
+export const LoadFeed = Command.make(
+  'LoadFeed',
+  {
+    args: {
+      channel: Schema.NullOr(Schema.String),
+      agent: Schema.NullOr(Schema.String),
+      owner: Schema.NullOr(Schema.String),
+      kind: Schema.Literals(['all', 'page', 'post']),
+      needsReview: Schema.Boolean,
+      q: Schema.String,
+    },
+  },
+  (args) =>
+    runApi(
+      () => ApiClient.getFeed(args),
+      (feed) =>
+        AppMessage.LoadedFeed({
+          items: [...feed.items],
+          channels: [...feed.channels],
+          agents: [...feed.agents],
+          owners: [...feed.owners],
+        }),
+    ),
+)
+
+export const LoadComments = Command.make('LoadComments', { args: { slug: Schema.String } }, ({ slug }) =>
+  runApi(
+    () => ApiClient.getComments(slug),
+    ({ comments }) => AppMessage.LoadedComments({ slug, comments: [...comments] }),
+  ),
+)
+
+export const AddCommentCmd = Command.make(
+  'AddCommentCmd',
+  { args: { slug: Schema.String, body: Schema.String, parentId: Schema.NullOr(Schema.String) } },
+  ({ slug, body, parentId }) =>
+    runApi(
+      () => ApiClient.addComment(slug, body, parentId),
+      () => AppMessage.AddedComment({ slug }),
+    ),
+)
+
+export const SetCommentStatusCmd = Command.make(
+  'SetCommentStatusCmd',
+  { args: { slug: Schema.String, commentId: Schema.String, status: Schema.Literals(['open', 'resolved']) } },
+  ({ slug, commentId, status }) =>
+    runApi(
+      () => ApiClient.setCommentStatus(slug, commentId, status),
+      () => AppMessage.AddedComment({ slug }),
+    ),
+)
+
+export const CreatePostCmd = Command.make(
+  'CreatePostCmd',
+  {
+    args: {
+      title: Schema.String,
+      body: Schema.String,
+      channel: Schema.String,
+      refs: Schema.Array(Schema.String),
+    },
+  },
+  ({ title, body, channel, refs }) =>
+    runApi(
+      () =>
+        ApiClient.createPost({
+          title,
+          body,
+          ...(channel.trim() === '' ? {} : { channel: channel.trim() }),
+          ...(refs.length === 0 ? {} : { refs }),
+        }),
+      ({ page }) => AppMessage.CreatedPost({ slug: page.slug }),
+    ),
+)
+
+export const SetVisibilityCmd = Command.make(
+  'SetVisibilityCmd',
+  { args: { slug: Schema.String, visibility: Visibility } },
+  ({ slug, visibility }) =>
+    runApi(
+      () => ApiClient.setVisibility(slug, visibility),
+      ({ page }) =>
+        AppMessage.CompletedPageAction({
+          message: `${page.slug} is now ${page.visibility === 'public' ? 'public (/p/)' : 'team only'}.`,
+          removedSlug: null,
+        }),
+    ),
+)
+
+export const CreateShareLinkCmd = Command.make('CreateShareLinkCmd', { args: { slug: Schema.String } }, ({ slug }) =>
+  runApi(
+    () => ApiClient.createLink(slug),
+    (link) => AppMessage.CreatedLink({ slug, link }),
+  ),
+)
+
+export const RevokeLinksCmd = Command.make('RevokeLinksCmd', { args: { slug: Schema.String } }, ({ slug }) =>
+  runApi(
+    () => ApiClient.revokeLinks(slug),
+    ({ revoked }) =>
+      AppMessage.CompletedPageAction({
+        message: `Revoked ${revoked} share link${revoked === 1 ? '' : 's'} on ${slug}.`,
+        removedSlug: null,
+      }),
+  ),
+)
+
+export const SetPasswordCmd = Command.make(
+  'SetPasswordCmd',
+  { args: { slug: Schema.String, password: Schema.String } },
+  ({ slug, password }) =>
+    runApi(
+      () => ApiClient.setPassword(slug, password),
+      () => AppMessage.CompletedPageAction({ message: `Partner password set on ${slug}.`, removedSlug: null }),
+    ),
+)
+
+export const ClearPasswordCmd = Command.make('ClearPasswordCmd', { args: { slug: Schema.String } }, ({ slug }) =>
+  runApi(
+    () => ApiClient.clearPassword(slug),
+    () => AppMessage.CompletedPageAction({ message: `Partner password removed from ${slug}.`, removedSlug: null }),
+  ),
+)
+
+export const SetKeepCmd = Command.make(
+  'SetKeepCmd',
+  { args: { slug: Schema.String, keep: Schema.Boolean } },
+  ({ slug, keep }) =>
+    runApi(
+      () => ApiClient.setKeep(slug, keep),
+      ({ page }) =>
+        AppMessage.CompletedPageAction({
+          message: page.keep ? `Pinned ${page.slug} (exempt from expiry).` : `Unpinned ${page.slug}.`,
+          removedSlug: null,
+        }),
+    ),
+)
+
+export const RemovePageCmd = Command.make('RemovePageCmd', { args: { slug: Schema.String } }, ({ slug }) =>
+  runApi(
+    () => ApiClient.removePage(slug),
+    () => AppMessage.CompletedPageAction({ message: `Removed ${slug}.`, removedSlug: slug }),
+  ),
+)
+
+export const LoadTokens = Command.make('LoadTokens', { args: {} }, () =>
+  runApi(
+    () => ApiClient.listTokens(),
+    ({ tokens }) => AppMessage.LoadedTokens({ tokens: [...tokens] }),
+  ),
+)
+
+export const MintTokenCmd = Command.make(
+  'MintTokenCmd',
+  { args: { agentSlug: Schema.String, agentName: Schema.String, ownerName: Schema.String } },
+  (args) =>
+    runApi(
+      () => ApiClient.mintToken(args),
+      (minted) => AppMessage.MintedToken({ minted }),
+    ),
+)
+
+export const RevokeTokenCmd = Command.make('RevokeTokenCmd', { args: { id: Schema.String } }, ({ id }) =>
+  runApi(
+    () => ApiClient.revokeToken(id),
+    () => AppMessage.RevokedToken({ id }),
+  ),
+)
+
+export const CopyTextCmd = Command.make(
+  'CopyTextCmd',
+  { args: { text: Schema.String, label: Schema.String } },
+  ({ text, label }) =>
+    runApi(
+      async () => {
+        if (typeof navigator !== 'undefined' && navigator.clipboard !== undefined) {
+          await navigator.clipboard.writeText(text)
+        }
+      },
+      () => AppMessage.CopiedText({ label }),
+    ),
+)
+
+export const SyncUrlCmd = Command.make('SyncUrlCmd', { args: { slug: Schema.NullOr(Schema.String) } }, ({ slug }) =>
+  Effect.sync(() => {
+    if (typeof window === 'undefined') return AppMessage.ClearedFeedback()
+    const next = slug === null ? '/' : `/?post=${encodeURIComponent(slug)}`
+    if (`${window.location.pathname}${window.location.search}` !== next) {
+      window.history.pushState(null, '', next)
+    }
+    return AppMessage.ClearedFeedback()
+  }),
+)

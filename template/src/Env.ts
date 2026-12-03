@@ -3,6 +3,8 @@ export interface Env {
   readonly DB: D1Database
   /** Optional R2 bucket; when omitted (`storage: 'd1'`), Blobs.ts stores 512 KiB chunks in D1 `blob_chunks`. */
   readonly BLOBS?: R2Bucket
+  /** Static Effect UI SPA bundle (`web/dist`), served on `/` and `/_crit/assets/*` behind team auth. */
+  readonly ASSETS?: Fetcher
   readonly TITLE: string
   readonly LEAD: string
   /** What a visitor (by a share link, or on a public page) may do: `none`, `view` or `comment`. */

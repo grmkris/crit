@@ -63,7 +63,8 @@
           "effect/ai",
           "effect/ui",
           "effect/ui/html",
-          "effect/ui/kit"
+          "effect/ui/kit",
+          "effect/ui/testing"
         ],
         "overrides": [
           {
@@ -80,6 +81,6 @@
       }
     ]
   },
-  "include": ["*.ts", "src/**/*.ts", "client/**/*.ts", "scripts/**/*.ts", "test/**/*.ts"],
+  "include": ["*.ts", "src/**/*.ts", "web/src/**/*.ts", "client/**/*.ts", "scripts/**/*.ts", "test/**/*.ts"],
   "exclude": ["node_modules", "dist", ".alchemy"]
 }

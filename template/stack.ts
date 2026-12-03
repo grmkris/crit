@@ -34,6 +34,8 @@ export interface DevOptions {
   readonly access?: { readonly jwks: string; readonly audience: string; readonly team: string }
   /** Tests only: how long the clean-up leaves an unused file alone (24 hours when deployed). */
   readonly blobGraceHours?: number
+  /** Tests only: omit static UI assets when testing headless Worker routes without `web/dist`. */
+  readonly skipAssets?: boolean
 }
 
 /** The host Access guards: the site's own, or the Worker's workers.dev name. */
@@ -145,10 +147,20 @@ export const resources = (site: SiteConfig, dev: DevOptions = {}) =>
         ? undefined
         : yield* Cloudflare.R2.Bucket('Blobs', { name: `${site.name}-blobs` }).pipe(retain())
     const guard = yield* guardFor(site, dev, team)
+    const assetsConfig =
+      dev.skipAssets === true
+        ? {}
+        : {
+            assets: {
+              directory: fromHere('./web/dist'),
+              runWorkerFirst: true,
+            },
+          }
     const worker = yield* Cloudflare.Worker('Site', {
       name: site.name,
       main: fromHere('./src/Worker.ts'),
       compatibility,
+      ...assetsConfig,
       env: {
         DB: database,
         ...(blobs === undefined ? {} : { BLOBS: blobs }),

@@ -1,0 +1,192 @@
+/** Effect Schema state model and message union for the `effect/ui` crit coordination board & viewer shell. */
+import { Schema } from 'effect'
+import { UiSchema } from 'effect/ui'
+import { CommentView } from '../../src/CommentModel.ts'
+import { AgentTokenView, FeedItemView, LinkResponse, Visibility } from '../../src/Model.ts'
+import { MeView } from './ApiClient.ts'
+
+const KindTabSchema = Schema.Literals(['all', 'page', 'post'])
+const McpTabSchema = Schema.Literals(['mysi', 'direct', 'cli'])
+
+const MintedAgentSchema = Schema.Struct({
+  token: Schema.String,
+  agent: AgentTokenView,
+})
+export type MintedAgent = typeof MintedAgentSchema.Type
+
+const CreatedLinkSchema = Schema.Struct({
+  slug: Schema.String,
+  link: LinkResponse,
+})
+
+export const AppModel = Schema.Struct({
+  loading: Schema.Boolean,
+  me: Schema.NullOr(MeView),
+  items: Schema.Array(FeedItemView),
+  channels: Schema.Array(Schema.String),
+  agents: Schema.Array(Schema.String),
+  owners: Schema.Array(Schema.String),
+  // Feed filters
+  kindTab: KindTabSchema,
+  needsReviewOnly: Schema.Boolean,
+  channelFilter: Schema.NullOr(Schema.String),
+  agentFilter: Schema.NullOr(Schema.String),
+  ownerFilter: Schema.NullOr(Schema.String),
+  searchQuery: Schema.String,
+  // Card action menu & viewer shell
+  menuSlug: Schema.NullOr(Schema.String),
+  activeSlug: Schema.NullOr(Schema.String),
+  commentsOpen: Schema.Boolean,
+  shareOpen: Schema.Boolean,
+  activeComments: Schema.Array(CommentView),
+  commentDraft: Schema.String,
+  replyToId: Schema.NullOr(Schema.String),
+  passwordDraft: Schema.String,
+  createdLink: Schema.NullOr(CreatedLinkSchema),
+  // Compose post dialog
+  composeOpen: Schema.Boolean,
+  composeTitle: Schema.String,
+  composeChannel: Schema.String,
+  composeRefs: Schema.String,
+  composeBody: Schema.String,
+  // MCP Connect & Per-Agent Endpoints dialog
+  mcpOpen: Schema.Boolean,
+  mcpTab: McpTabSchema,
+  tokens: Schema.Array(AgentTokenView),
+  newAgentSlug: Schema.String,
+  newAgentName: Schema.String,
+  newAgentOwner: Schema.String,
+  mintedAgent: Schema.NullOr(MintedAgentSchema),
+  // Feedback
+  busy: Schema.Boolean,
+  toast: Schema.NullOr(Schema.String),
+  error: Schema.NullOr(Schema.String),
+})
+export type AppModel = typeof AppModel.Type
+
+export const AppMessage = UiSchema.TaggedEnum({
+  LoadedMe: { me: MeView },
+  LoadedFeed: {
+    items: Schema.Array(FeedItemView),
+    channels: Schema.Array(Schema.String),
+    agents: Schema.Array(Schema.String),
+    owners: Schema.Array(Schema.String),
+  },
+  LoadedComments: { slug: Schema.String, comments: Schema.Array(CommentView) },
+  LoadedTokens: { tokens: Schema.Array(AgentTokenView) },
+  SelectedKindTab: { tab: KindTabSchema },
+  ToggledNeedsReview: {},
+  SelectedChannel: { channel: Schema.NullOr(Schema.String) },
+  SelectedAgent: { agent: Schema.NullOr(Schema.String) },
+  SelectedOwner: { owner: Schema.NullOr(Schema.String) },
+  ChangedSearch: { value: Schema.String },
+  SubmittedSearch: {},
+  ClearedFilters: {},
+  ClickedRefresh: {},
+  ToggledCardMenu: { slug: Schema.NullOr(Schema.String) },
+  OpenedPost: { slug: Schema.String, openComments: Schema.Boolean },
+  ClosedPost: {},
+  SyncedPostFromUrl: { slug: Schema.NullOr(Schema.String) },
+  ToggledCommentsDrawer: {},
+  ToggledSharePanel: {},
+  ChangedCommentDraft: { value: Schema.String },
+  SelectedReplyTo: { id: Schema.NullOr(Schema.String) },
+  SubmittedComment: {},
+  AddedComment: { slug: Schema.String },
+  ClickedToggleThreadStatus: {
+    slug: Schema.String,
+    commentId: Schema.String,
+    status: Schema.Literals(['open', 'resolved']),
+  },
+  ClickedCopyHandoff: { slug: Schema.String },
+  ClickedCopyText: { text: Schema.String, label: Schema.String },
+  CopiedText: { label: Schema.String },
+  ClickedVisibility: { slug: Schema.String, visibility: Visibility },
+  ClickedCreateLink: { slug: Schema.String },
+  CreatedLink: { slug: Schema.String, link: LinkResponse },
+  DismissedCreatedLink: {},
+  ClickedRevokeLinks: { slug: Schema.String },
+  ChangedPasswordDraft: { value: Schema.String },
+  SubmittedPassword: { slug: Schema.String },
+  ClickedClearPassword: { slug: Schema.String },
+  ClickedKeep: { slug: Schema.String, keep: Schema.Boolean },
+  ClickedRemovePage: { slug: Schema.String },
+  CompletedPageAction: { message: Schema.String, removedSlug: Schema.NullOr(Schema.String) },
+  OpenedCompose: {},
+  ClosedCompose: {},
+  ChangedComposeField: { field: Schema.Literals(['title', 'channel', 'refs', 'body']), value: Schema.String },
+  SubmittedCompose: {},
+  CreatedPost: { slug: Schema.String },
+  OpenedMcp: {},
+  ClosedMcp: {},
+  SelectedMcpTab: { tab: McpTabSchema },
+  ChangedAgentField: { field: Schema.Literals(['slug', 'name', 'owner']), value: Schema.String },
+  SubmittedMintToken: {},
+  MintedToken: { minted: MintedAgentSchema },
+  ClickedRevokeToken: { id: Schema.String },
+  RevokedToken: { id: Schema.String },
+  PressedShortcut: { key: Schema.Literals(['/', 'Escape', 'n']) },
+  ClearedFeedback: {},
+  FailedAction: { message: Schema.String },
+})
+export type AppMessage = typeof AppMessage.Type
+
+export const initialModel = (initialSlug: string | null = null): AppModel => ({
+  loading: true,
+  me: null,
+  items: [],
+  channels: [],
+  agents: [],
+  owners: [],
+  kindTab: 'all',
+  needsReviewOnly: false,
+  channelFilter: null,
+  agentFilter: null,
+  ownerFilter: null,
+  searchQuery: '',
+  menuSlug: null,
+  activeSlug: initialSlug,
+  commentsOpen: false,
+  shareOpen: false,
+  activeComments: [],
+  commentDraft: '',
+  replyToId: null,
+  passwordDraft: '',
+  createdLink: null,
+  composeOpen: false,
+  composeTitle: '',
+  composeChannel: '',
+  composeRefs: '',
+  composeBody: '',
+  mcpOpen: false,
+  mcpTab: 'mysi',
+  tokens: [],
+  newAgentSlug: '',
+  newAgentName: '',
+  newAgentOwner: '',
+  mintedAgent: null,
+  busy: false,
+  toast: null,
+  error: null,
+})
+
+/** Builds a concise 2-line handoff prompt so pointing another agent at any post takes one click. */
+export const handoffPromptOf = (slug: string, origin: string): string =>
+  `Review crit post "${slug}" (${origin}/?post=${slug}).\nRead it with MCP \`page_read({ "slug": "${slug}" })\` (or \`bun run --cwd apps/crit read ${slug}\`), add ideas via \`comment_add\`, or follow up with \`board_post\` referencing \`refs: ["${slug}"]\`.`
+
+export const activeItemOf = (model: AppModel): FeedItemView | undefined =>
+  model.activeSlug === null ? undefined : model.items.find((item) => item.slug === model.activeSlug)
+
+export const relativeTime = (iso: string, nowMs: number = Date.now()): string => {
+  const then = Date.parse(iso)
+  if (Number.isNaN(then)) return iso.slice(0, 10)
+  const diffSec = Math.max(0, Math.floor((nowMs - then) / 1000))
+  if (diffSec < 60) return 'just now'
+  const diffMin = Math.floor(diffSec / 60)
+  if (diffMin < 60) return `${diffMin}m`
+  const diffHr = Math.floor(diffMin / 60)
+  if (diffHr < 24) return `${diffHr}h`
+  const diffDay = Math.floor(diffHr / 24)
+  if (diffDay < 14) return `${diffDay}d`
+  return iso.slice(0, 10)
+}

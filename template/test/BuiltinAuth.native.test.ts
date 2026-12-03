@@ -157,9 +157,13 @@ const runOtpChecks = async (url: string) => {
 
   const otpGood = await postForm(`${url}/_crit/auth/otp/verify`, url, { email: 'mira@example.com', code, next: '/' })
   expect(otpGood.status).toBe(303)
-  const idx = await fetch(`${url}/`, { headers: { cookie: cookieFrom(otpGood) } })
+  const otpCookie = cookieFrom(otpGood)
+  const idx = await fetch(`${url}/`, { headers: { cookie: otpCookie } })
   expect(idx.status).toBe(200)
-  expect(await idx.text()).toContain('Secret Team')
+  expect(await idx.text()).toContain('<title>Builtin Studio</title>')
+  const feedRes = await fetch(`${url}/_crit/api/feed`, { headers: { cookie: otpCookie } })
+  expect(feedRes.status).toBe(200)
+  expect(await feedRes.text()).toContain('Secret Team')
 
   const otpReplay = await postForm(`${url}/_crit/auth/otp/verify`, url, { email: 'mira@example.com', code, next: '/' })
   expect(otpReplay.status).toBe(401)

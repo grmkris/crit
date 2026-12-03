@@ -184,15 +184,29 @@ const addresses = async (to: Instance, member: Record<string, string>, link: str
   expect(index.status).toBe(200)
   expect(index.headers.get('cross-origin-resource-policy')).toBe('same-origin')
   const listing = await index.text()
-  expect(listing).toContain('Native team')
-  expect(listing).toContain('Spike &amp; film')
-  expect(listing).toContain('1 share link')
-  expect(listing).toContain('team only')
-  expect(listing).toContain('href="/?tag=kris.gg"')
-  const filtered = await (await get(`${to.url}/?tag=kris.gg`, member)).text()
-  expect(filtered).toContain('Spike &amp; film')
-  const emptyFilter = await (await get(`${to.url}/?tag=none`, member)).text()
-  expect(emptyFilter).not.toContain('Spike &amp; film')
+  expect(listing).toContain('<title>Native team</title>')
+  expect(listing).toContain('id="root"')
+  const assetMatch = /\/_crit\/assets\/[^"']+\.js/u.exec(listing)
+  expect(assetMatch).not.toBeNull()
+  const assetPath = assetMatch?.[0] ?? ''
+  expect(await status(`${to.url}${assetPath}`, { headers: member })).toBe(200)
+  expect(await status(`${to.url}${assetPath}`)).toBe(403)
+
+  const feedAll = Schema.decodeUnknownSync(FeedResponse)(await (await get(`${to.url}/_crit/api/feed`, member)).json())
+  expect(feedAll.items.find((item) => item.slug === 'spike')).toMatchObject({
+    title: 'Spike & film',
+    links: 1,
+    visibility: 'team',
+    previewPath: 'media/film.mp4',
+  })
+  const filtered = Schema.decodeUnknownSync(FeedResponse)(
+    await (await get(`${to.url}/_crit/api/feed?tag=kris.gg`, member)).json(),
+  )
+  expect(filtered.items.map((item) => item.slug)).toContain('spike')
+  const emptyFilter = Schema.decodeUnknownSync(FeedResponse)(
+    await (await get(`${to.url}/_crit/api/feed?tag=none`, member)).json(),
+  )
+  expect(emptyFilter.items).toEqual([])
   expect(await status(`${to.url}/spike/`, { headers: member })).toBe(200)
   expect(await status(`${to.url}/spike/media/film.mp4`, { headers: { ...member, range: 'bytes=0-9' } })).toBe(206)
   expect(await status(`${to.url}/spike`, { headers: member })).toBe(301)
@@ -267,9 +281,10 @@ const opening = async (to: Instance, member: Record<string, string>) => {
   expect(
     await refusal(call(to, { method: 'POST', path: '/api/pages/ghost/visibility', json: { visibility: 'public' } })),
   ).toBe('404 page_not_found')
-  const listing = await (await get(`${to.url}/`, member)).text()
-  expect(listing).toContain('<span class="badge">public</span>')
-  expect(listing).toContain('/p/spike/')
+  const updatedFeed = Schema.decodeUnknownSync(FeedResponse)(
+    await (await get(`${to.url}/_crit/api/feed`, member)).json(),
+  )
+  expect(updatedFeed.items.find((item) => item.slug === 'spike')?.visibility).toBe('public')
 }
 
 /** The index's buttons: plain forms a member posts from the site itself. */

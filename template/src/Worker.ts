@@ -26,6 +26,7 @@ import { comments, commentsRest, guestOf, memberOf, nameOf } from './Comments.ts
 import { tokenHash } from './Crypto.ts'
 import { type Env, hasBuiltinAuth, hasTeam } from './Env.ts'
 import { type Address, addressOf, publicAddressOf, sharedAddressOf } from './Files.ts'
+import { escapeHtml } from './Html.ts'
 import { attempt, guardHeaders, notFound, problem, text } from './Http.ts'
 import { libFile } from './Lib.ts'
 import { mcp, mcpAgentOf } from './Mcp.ts'
@@ -78,22 +79,44 @@ const published = Effect.fn('crit.public')(function* (request: Request, env: Env
   return yield* visitorPage(request, env, url, view, address, `/p/${view.slug}/`, `public:${view.slug}`)
 })
 
+/** Serves the Effect UI SPA shell on `/` (injecting the site's configured title), falling back to SSR indexPage. */
+const serveFeedApp = Effect.fn('crit.team.app')(function* (request: Request, env: Env, url: URL) {
+  if (!reading(request)) return text('Method not allowed.', 405)
+  if (env.ASSETS !== undefined) {
+    const indexReq = new Request(new URL('/index.html', url.origin), { method: request.method })
+    const res = yield* attempt(() => env.ASSETS?.fetch(indexReq) ?? Promise.resolve(notFound()))
+    if (res.status === 200) {
+      const headers = new Headers(res.headers)
+      for (const [k, v] of Object.entries(guardHeaders)) headers.set(k, v)
+      headers.set('cache-control', 'no-store')
+      if (request.method === 'HEAD') return new Response(null, { status: 200, headers })
+      const html = (yield* attempt(() => res.text())).replace(
+        '<title>crit</title>',
+        `<title>${escapeHtml(env.TITLE)}</title>`,
+      )
+      return new Response(html, { status: 200, headers })
+    }
+  }
+  const pages = (yield* listedPages(env.DB, false)).map(viewOf)
+  return indexPage(env.TITLE, env.LEAD, pages, {
+    publicPages: env.PUBLIC_PAGES === 'on',
+    sharing: env.OUTSIDERS !== 'none',
+    builtinAuth: hasBuiltinAuth(env),
+    activeTag: url.searchParams.get('tag')?.trim().toLowerCase() || undefined,
+  })
+})
+
 /** The team side, for the member whose Access token was checked. */
 const team = Effect.fn('crit.team')(function* (request: Request, env: Env, url: URL, email: string) {
   const apiRoute = teamApi(request, env, url, email)
   if (apiRoute !== undefined) return yield* apiRoute
   const control = teamControl(request, env, url, nameOf(env, email))
   if (control !== undefined) return yield* control
-  if (url.pathname === '/') {
+  if (url.pathname.startsWith('/_crit/assets/') && env.ASSETS !== undefined) {
     if (!reading(request)) return text('Method not allowed.', 405)
-    const pages = (yield* listedPages(env.DB, false)).map(viewOf)
-    return indexPage(env.TITLE, env.LEAD, pages, {
-      publicPages: env.PUBLIC_PAGES === 'on',
-      sharing: env.OUTSIDERS !== 'none',
-      builtinAuth: hasBuiltinAuth(env),
-      activeTag: url.searchParams.get('tag')?.trim().toLowerCase() || undefined,
-    })
+    return yield* attempt(() => env.ASSETS?.fetch(request) ?? Promise.resolve(notFound()))
   }
+  if (url.pathname === '/') return yield* serveFeedApp(request, env, url)
   const address = addressOf(url.pathname)
   if (address === undefined) return notHere()
   const page = yield* pageOf(env.DB, address.slug)

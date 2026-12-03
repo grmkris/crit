@@ -47,5 +47,8 @@ const run = (action: 'plan' | 'deploy') => {
   if (result.status !== 0) process.exit(result.status ?? 1)
 }
 
+const build = spawnSync('bun', ['run', 'build:web'], { cwd: app, stdio: 'inherit', env: process.env })
+if (build.status !== 0) process.exit(build.status ?? 1)
+
 run('plan')
 if (!process.argv.includes('--plan')) run('deploy')

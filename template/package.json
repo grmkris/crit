@@ -15,10 +15,12 @@
     "comments": "bun scripts/comments.ts",
     "keep": "bun scripts/keep.ts",
     "deploy": "bun scripts/deploy.ts",
+    "dev:web": "vite",
+    "build:web": "vite build",
     "build:client": "bun scripts/build-client.ts",
     "typecheck": "tsc --noEmit",
     "test:unit": "vitest run --exclude \"**/*.native.test.ts\"",
-    "test:native": "ALCHEMY_TEST_DEV=1 bun test test/Journey.native.test.ts test/BuiltinAuth.native.test.ts"
+    "test:native": "bun run build:web && ALCHEMY_TEST_DEV=1 bun test test/Journey.native.test.ts test/BuiltinAuth.native.test.ts"
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "catalog:",
@@ -27,12 +29,19 @@
     "@effect/platform-bun": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@tailwindcss/vite": "catalog:",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
     "alchemy": "catalog:",
+    "class-variance-authority": "catalog:",
+    "clsx": "catalog:",
     "effect": "catalog:",
     "pele": "catalog:",
+    "tailwind-merge": "catalog:",
+    "tailwindcss": "catalog:",
+    "tw-animate-css": "catalog:",
     "typescript": "catalog:",
+    "vite": "catalog:",
     "vitest": "catalog:"
   }
 }
