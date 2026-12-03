@@ -27,7 +27,6 @@ import {
 } from './Commands.ts'
 import { renderFeedbackBanner, renderFeedMain } from './views/FeedMain.ts'
 import { renderComposeModal, renderMcpModal, renderShareLinkModal } from './views/Modals.ts'
-import { renderSidebar } from './views/Sidebar.ts'
 import { renderViewerShell } from './views/ViewerShell.ts'
 import { readLocationUrlState, type UrlState } from './UrlState.ts'
 
@@ -205,7 +204,7 @@ export const App = Html.component({
       $.model.activeSlug === slug ? $.evolve({ activeComments: [...comments] }) : $,
     LoadedTokens: ($, { tokens }) => $.evolve({ tokens: [...tokens] }),
     SelectedKindTab: ($, { tab }) => {
-      const next: AppModel = { ...$.model, kindTab: tab, needsReviewOnly: false, loading: true }
+      const next: AppModel = { ...$.model, kindTab: tab, loading: true }
       return $.set(next).run(syncUrl(next), reloadFeed(next))
     },
     ToggledNeedsReview: ($) => {
@@ -468,9 +467,7 @@ export const App = Html.component({
         renderFeedbackBanner(h, model),
         model.activeSlug !== null
           ? h.div.class('min-h-0 flex-1').children(renderViewerShell(h, model.activeSlug, model))
-          : h.div
-              .class('flex min-h-0 flex-1 flex-col md:flex-row')
-              .children(renderSidebar(h, model), renderFeedMain(h, model)),
+          : h.div.class('flex min-h-0 flex-1 flex-col').children(renderFeedMain(h, model)),
         renderComposeModal(h, model),
         renderShareLinkModal(h, model),
         renderMcpModal(h, model),
