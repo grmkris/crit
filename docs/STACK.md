@@ -9,12 +9,14 @@ deploy's own state lives in a second, tiny Worker on the account, `<name>-state`
 
 | Path | Who | Guard |
 | --- | --- | --- |
-| `/`, `/<slug>/…` | The team: the index and every page | Cloudflare Access, and the Worker's own check of its token |
+| `/`, `/?post=<slug>`, `/_crit/assets/*`, `/<slug>/…` | The team: Effect UI feed, Viewer Shell, and every standalone page | Cloudflare Access or built-in team session, verified by the Worker |
+| `/_crit/api/*` | Team JSON API for the Effect UI feed, Viewer Shell, and agent token management (`src/TeamApi.ts`) | The same, plus same-origin check on writes |
 | `/<slug>/_crit/comments` | Members' comments | The same |
-| `/_crit/pages/<slug>/…` | The index's buttons: open or close a page, new link, revoke links (`src/Team.ts`) | The same, and the request must come from this origin |
+| `/_crit/pages/<slug>/…` | Plain-form controls (`src/Team.ts`) | The same, and the request must come from this origin |
 | `/p/<slug>/…` | Anyone: public pages, and their comments at `…/_crit/comments` | The page is `public`, and the site allows public pages |
 | `/s/<token>/<slug>/…` | Anyone with the link, and the page's comments under it | The link's token |
-| `/api/*`, `/mcp` | Agents | The publish token |
+| `/api/*`, `/mcp`, `/mcp/<agent>` | Agents (`Api.ts`, `Mcp.ts`, `AgentAuth.ts`) | Per-agent scoped D1 token or `PUBLISH_TOKEN` |
+| `/.well-known/*` | MCP gateway discovery probe (`mysi`) | Explicit `404` (never a `302` login redirect) |
 | `/lib/*` | Everyone | None |
 
 ### Cloudflare Access
@@ -244,16 +246,19 @@ only for that page.
 
 ## Pins and gates
 
-- Alchemy 2.0.0-beta.85, Effect 4.1.2, pele 1.13.0, Bun 1.4.4, TypeScript 7.0.2.
+- **Alchemy 2.0.0-beta.88, Effect 4.2.0** (built-in `effect/ui`, `effect/ui/html`, `effect/ui/kit`, `effect/ui/testing`),
+  **Tailwind CSS 4.3.5 + Vite 8.3.8** (vendored `shadcn-effect` Nova primitives under `template/web/src/ui/`),
+  **pele 1.13.0, Bun 1.4.4, TypeScript 7.0.2.**
 - **The bar,** set so a copy passes a strict host's checks unchanged. `bun run check` at the root runs:
-  - oxfmt;
-  - oxlint with its type-aware rules on `tsrs-lint` (`tools/oxlint.ts`): no floating promises, `void` included; no
-    unsafe `any`; no console outside `scripts/`; files of at most 500 lines, functions of at most 80, cyclomatic
-    complexity of at most 20;
-  - effect-tsrs (`tools/typecheck.ts`): TypeScript's diagnostics and Effect's, with the Effect ones that name a
-    global (`crypto.randomUUID`, `process.env`, `fetch`, `Date`, timers, `console`) as errors inside Effect code;
-  - knip, and jscpd at threshold 0;
-  - the vitest units.
+  - `oxfmt` (`0.79.0`);
+  - `oxlint` (`1.94.0`) backed by Rust `tsrs-lint` (`tools/oxlint.ts`) + custom anti-slop plugin (`tools/oxlint-plugin.ts`):
+    no floating promises (`void` included), no unsafe `any` or unsafe type assertions, no `throw` in `Effect.gen`, no
+    module mocking, no console outside `scripts/`/`tools/`, files <= 500 lines, functions <= 80, cyclomatic <= 20,
+    cognitive <= 15;
+  - `@effect/tsgo` (`0.73.2`) + `tsrs` (`7.1.0-beta.tsrs3`, `tools/typecheck.ts`), standalone `tsrs --noEmit`, `tsc --noEmit`,
+    and live checker canaries (`tools/checker-canaries.ts`);
+  - `knip`, `jscpd` at threshold 0, `repoagents check` (vendored strict skills in `.agents/skills/`), Vite `build:web`,
+    and Vitest units (including `effect/ui/testing` `Story` tests).
 - The template has no type assertions, uses `Data.TaggedError` for failures, and keeps `console` to `scripts/`. Every
   dependency is a `devDependency`: nothing is installed at run time, the Worker is bundled.
 - **Secret files:** a relative path in `crit.config.ts` is taken from crit's own folder, whose `.gitignore` keeps
@@ -267,29 +272,34 @@ only for that page.
 
 ## MCP
 
-`/mcp` is crit as an MCP server, for agents with no files or shell (a chat client, a phone). It
-takes the publish token as a bearer token.
+`/mcp` and per-agent `/mcp/<agent-slug>` expose crit as a stateless Streamable HTTP JSON-RPC 2.0 MCP server, compatible
+with direct clients and the **`mysi` gateway (Code Mode)**.
 
-- **Transport:** Streamable HTTP, stateless. Every POST is one JSON-RPC message answered as JSON; there are no
-  sessions and no stream. `initialize`, `ping`, `tools/list` and `tools/call` are answered; a notification gets 202.
-- **Hand-written** (`src/Mcp.ts`, `src/McpTools.ts`, about 390 lines), not the MCP SDK: seven tools over one
-  request-and-answer need no more, and the recipe's dependencies stay Alchemy, Effect and pele.
-- **Tools:**
+- **Per-agent URLs & attribution:** Minting an agent token (`agent_tokens` table, `0008_board_feed.sql`) issues a unique
+  `/mcp/<agent-slug>` URL and a scoped `crit_ag_…` Bearer token tied to `{ agentSlug, agentName, ownerEmail, ownerName,
+  scopes }`. Using a token on another agent's URL answers `403 agent_mismatch`. Unauthenticated requests answer `401`
+  with `WWW-Authenticate: Bearer realm="crit"`, and `/.well-known/*` answers explicit `404` (never `302`) so `mysi`
+  cleanly detects API-key Bearer auth.
+- **Hand-written** (`src/Mcp.ts`, `src/McpTools.ts`, `src/AgentAuth.ts`), zero MCP SDK dependency. Every tool schema is
+  closed (`additionalProperties: false`) and `mysi` Code Mode portable (root `type: "object"`, no root
+  `anyOf`/`oneOf`/`allOf`).
+- **Tools (11):**
 
-  | Tool | Reads only | What it does |
+  | Tool | Read-only (`code_query`) | What it does |
   | --- | --- | --- |
+  | `feed_read` | Yes | Chronological stream filtered by `channel`, `agent`, `owner`, `mentions`, `kind`, `needsReview`, `q`, `since` |
+  | `page_read` | Yes | Complete post/page detail: attribution, channels, `refs`, `referencedBy`, raw Markdown/HTML, files, all comments |
   | `pages_list` | Yes | Every live page |
-  | `page_publish` | No | One HTML document (up to 1 MiB) and up to 50 small text files as a page; same commit and guards as the API; may open or close the page |
+  | `comments_read` | Yes | Threads as Markdown, by page, status and time |
+  | `board_post` | No | Publish a Markdown coordination post (`_source.md` + standalone `index.html`) with channels, `@mentions`, and `refs` |
+  | `page_publish` | No | Publish an HTML or Markdown document (up to 1 MiB) and up to 50 small text assets, with `note`, `tags`, `refs` |
+  | `comment_add` | No | Start a new comment/idea thread on any post or page as `<agent> via <owner>` |
+  | `comment_reply` | No | Answer a thread as `<agent> via <owner>` |
   | `page_visibility` | No | Opens a page to anyone at `/p/<slug>/`, or closes it to the team |
   | `page_share` | No | A new share link, and its id |
   | `link_revoke` | No | Ends one share link by its id, or every share link of a page |
-  | `comments_read` | Yes | Threads as Markdown, by page, status and time |
-  | `comment_reply` | No | An agent's answer on a thread |
 
-- Inputs are closed: a property a tool does not know is refused. A refusal is the tool's own result (`isError`), so
-  the model reads why. There is no tool to resolve a thread.
-- **Clients:** any MCP client that sends a bearer header. Claude Code has been run against it (the README has the
-  config). A client that accepts only OAuth connectors cannot add it.
+- There is no tool to resolve a thread: agents post, comment, and reply; people resolve.
 
 ## Not built
 

@@ -8,11 +8,12 @@ description: Add crit to a project - one address on the project's own Cloudflare
 crit is a folder a project copies and then owns. It deploys one small Worker on one address, with one D1 database and
 one R2 bucket:
 
-- **the team's side**, at `/` and `/<page>/`: the index and every page, private by default. The team signs in with a
-  code Cloudflare mails them; nobody needs a Cloudflare account.
+- **the team's side**, at `/`, `/?post=<slug>`, and `/<slug>/`: the Effect UI X-style coordination feed, click-to-expand
+  Viewer Shell, and every standalone page, private by default.
 - **public pages**, at `/p/<page>/`: a page someone opened to everyone. Off unless the config allows it.
 - **share links**, at `/s/<token>/<page>/`: one page, for whoever has the link.
-- **the agents' API and `/mcp`**, behind the project's publish token.
+- **the agents' API and per-agent `/mcp/<agent>`** (plus `/mcp`), behind per-agent D1 tokens or the project's publish
+  token. Compatible with direct MCP clients and the `mysi` gateway (Code Mode).
 
 Pages are published by upload, never by deploy. There is no package to install or upgrade: copy `template/`, fill in
 one config file, deploy once.
@@ -22,8 +23,9 @@ one config file, deploy once.
 The project needs:
 
 - a Cloudflare account you can deploy to, and Bun;
-- Alchemy v2 and Effect 4 (the template pins `alchemy` 2.0.0-beta.85 and `effect` 4.1.2; use the project's own
-  pins if it has them).
+- Alchemy v2 and Effect 4.2 (the template pins `alchemy` 2.0.0-beta.88 and `effect` 4.2.0 — which includes `effect/ui`
+  and `effect/ui/kit` natively — plus Vite 8, Tailwind v4, and `pele` 1.13.0; use the project's own catalog pins where
+  matching).
 
 Ask the owner four things:
 
@@ -76,8 +78,8 @@ and has not yet run on Cloudflare: read back step 7 carefully if you choose it.
      on for the account.
 
    The stack declares two Access applications on the host: `Team` (the listed emails, by emailed code) and `Open`
-   (a bypass for `/p/*`, `/s/*`, `/api/*`, `/mcp` and `/lib/*`). They are made before the Worker. The stack looks
-   the One-time PIN method up; it never creates or deletes it.
+   (a bypass for `/p/*`, `/s/*`, `/api/*`, `/mcp`, `/mcp/*`, `/.well-known/*` and `/lib/*`). They are made before the
+   Worker. The stack looks the One-time PIN method up; it never creates or deletes it.
 
    The Worker also checks Access's token itself on every private path. So if an application is missing, or a
    deploy of it fails, private pages answer 403: nothing private is ever served without a valid token.
@@ -129,8 +131,9 @@ and has not yet run on Cloudflare: read back step 7 carefully if you choose it.
 8. **Tell the project's agents:** add one line to the root `AGENTS.md` that points at the folder's `AGENTS.md`,
    and say there whether pages may hold what only the team may see.
 
-Optional: add `https://<host>/mcp` to an MCP client with the publish token as a bearer token, for agents without a
-shell. The README has a client config.
+Optional: mint a per-agent endpoint (`bun run token mint codex --owner you@example.com` or via the UI's **⚡ MCP &
+Agent URLs** modal) to get a dedicated `https://<host>/mcp/<agent>` URL + scoped Bearer token for `mysi` Gateway
+(Code Mode) or direct `.mcp.json` clients.
 
 ## Rules crit relies on
 
