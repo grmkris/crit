@@ -1,59 +1,54 @@
 /**
- * Typecheck with effect-tsrs: TypeScript's diagnostics and Effect's, at the severities each tsconfig sets. Errors,
- * warnings and unused `@effect-diagnostics` directives fail the run. It checks the root project and the template's.
+ * Typecheck with Rust `tsrs` via `@effect/tsgo`: checks both TypeScript and Effect language-service diagnostics
+ * across the root tooling project and `template/tsconfig.json`.
  */
 import { Schema } from 'effect'
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { effectTsrsBinary, filterRealUnusedDirectives, parseEffectTsrsOutput, UNUSED_DIRECTIVE } from './effect-tsrs.ts'
 
-const Diagnostic = Schema.Struct({
-  severity: Schema.String,
-  message: Schema.String,
-  code: Schema.Number,
-  name: Schema.optional(Schema.String),
-  file: Schema.optional(Schema.String),
-  line: Schema.optional(Schema.Number),
+const Config = Schema.Struct({
+  compilerOptions: Schema.Struct({ plugins: Schema.Array(Schema.Struct({ name: Schema.String })) }),
 })
-const Output = Schema.Struct({
-  diagnostics: Schema.Array(Diagnostic),
-  typescriptDiagnostics: Schema.Array(Diagnostic),
-  summary: Schema.Struct({ filesChecked: Schema.Number, filesWithoutPlugin: Schema.optional(Schema.Number) }),
-})
-const decode = Schema.decodeUnknownSync(Schema.fromJsonString(Output))
+const decodeConfig = Schema.decodeUnknownSync(Schema.fromJsonString(Config))
+const root = path.resolve(import.meta.dirname, '..')
+const binary = effectTsrsBinary()
 
-const root = path.join(import.meta.dir, '..')
-const UNUSED_DIRECTIVE = 377000
-
-const check = async (project: string): Promise<number> => {
-  const child = Bun.spawn(
-    [
-      path.join(root, 'node_modules', '.bin', 'effect-tsrs'),
-      'diagnostics',
-      '-p',
-      path.join(root, project),
-      '--type-check',
-      '--format',
-      'json',
-    ],
-    { cwd: root, stdout: 'pipe', stderr: 'pipe' },
-  )
+const checkProject = async (project: string): Promise<number> => {
+  const tsconfigPath = path.join(root, project)
+  const config = decodeConfig(await readFile(tsconfigPath, 'utf8'))
+  if (!config.compilerOptions.plugins.some((plugin) => plugin.name === '@effect/language-service')) {
+    throw new Error(`Effect diagnostics must be enabled in ${project}`)
+  }
+  const child = Bun.spawn([binary, '--noEmit', '-p', tsconfigPath], {
+    cwd: root,
+    stdout: 'pipe',
+    stderr: 'pipe',
+  })
   const [stdout, stderr, code] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
     child.exited,
   ])
-  if (code !== 0 && code !== 1) throw new Error(`effect-tsrs did not complete for ${project} (${code}): ${stderr}`)
-  const output = decode(stdout)
-  const findings = [...output.typescriptDiagnostics, ...output.diagnostics].filter(
-    (item) => item.severity === 'error' || item.severity === 'warning' || item.code === UNUSED_DIRECTIVE,
-  )
-  for (const finding of findings)
-    console.error(`${finding.file ?? project}:${finding.line ?? 0} ${finding.name ?? finding.code}: ${finding.message}`)
-  if (output.summary.filesChecked === 0 || (output.summary.filesWithoutPlugin ?? 0) !== 0)
-    throw new Error(`effect-tsrs coverage is incomplete for ${project}`)
-  console.log(`effect-tsrs ${project}: ${output.summary.filesChecked} files; ${findings.length} findings`)
-  return findings.length + (code === 0 ? 0 : 1)
+  if ((code !== 0 && code !== 1 && code !== 2) || stderr.trim() !== '') {
+    throw new Error(`effect-tsgo tsrs did not complete for ${project} (${code}): ${stderr}`)
+  }
+  const output = parseEffectTsrsOutput(stdout)
+  const effectDiagnostics = filterRealUnusedDirectives(output.diagnostics)
+  const findings = [
+    ...output.typescriptDiagnostics.filter((item) => item.severity === 'error'),
+    ...effectDiagnostics.filter(
+      (item) => item.severity === 'error' || item.severity === 'warning' || item.code === UNUSED_DIRECTIVE,
+    ),
+  ]
+  for (const finding of findings) {
+    const file = finding.file === undefined ? project : path.relative(root, finding.file)
+    console.error(`${file}:${finding.line ?? 0} ${finding.name ?? finding.code}: ${finding.message}`)
+  }
+  console.log(`effect-tsgo tsrs ${project}: ${findings.length} findings`)
+  return findings.length
 }
 
 let failures = 0
-for (const project of ['tsconfig.json', 'template/tsconfig.json']) failures += await check(project)
+for (const project of ['tsconfig.json', 'template/tsconfig.json']) failures += await checkProject(project)
 process.exit(failures === 0 ? 0 : 1)

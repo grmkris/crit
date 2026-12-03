@@ -2,42 +2,79 @@
   "name": "crit",
   "version": "0.1.0",
   "private": true,
-  "description": "A recipe for a team site on your own Cloudflare account, where coding agents publish pages and people comment on them",
+  "description": "A recipe for a team coordination board and review site on your own Cloudflare account, where coding agents publish posts and pages and people review them",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/grmkris/crit.git"
   },
-  "workspaces": [
-    "examples/*",
-    "template"
-  ],
+  "workspaces": {
+    "packages": [
+      "examples/*",
+      "template"
+    ],
+    "catalog": {
+      "@alchemy.run/cloudflare": "2.0.0-beta.88",
+      "@alchemy.run/test": "2.0.0-beta.88",
+      "@cloudflare/workers-types": "5.20261121.1",
+      "@effect/platform-bun": "4.2.0",
+      "@effect/platform-node": "4.2.0",
+      "@effect/vitest": "4.2.0",
+      "@types/bun": "1.4.5",
+      "@types/node": "26.6.6",
+      "alchemy": "2.0.0-beta.88",
+      "effect": "4.2.0",
+      "pele": "1.13.0",
+      "typescript": "7.0.2",
+      "vitest": "5.1.1"
+    }
+  },
   "type": "module",
   "scripts": {
-    "format": "oxfmt -c oxfmt.config.ts",
+    "format": "oxfmt -c oxfmt.config.ts --write",
     "format:check": "oxfmt -c oxfmt.config.ts --check",
     "lint": "bun tools/oxlint.ts -c oxlint.config.ts . --max-warnings 0",
     "typecheck": "bun tools/typecheck.ts",
+    "typecheck:tsrs": "tsrs --noEmit -p tsconfig.json && tsrs --noEmit -p template/tsconfig.json",
+    "typecheck:tsc": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p template/tsconfig.json",
+    "canaries:check": "bun tools/checker-canaries.ts",
     "unused:check": "knip --no-progress",
+    "duplicates:check": "jscpd --config .jscpd.json",
+    "agents:sync": "repoagents",
+    "agents:check": "repoagents check",
     "test:unit": "bun run --cwd template test:unit",
     "test:native": "bun run --cwd template test:native",
-    "check": "bun run format:check && bun run lint && bun run typecheck && bun run unused:check && bun run duplicates:check && bun run test:unit",
-    "duplicates:check": "jscpd --config .jscpd.json"
+    "check": "bun run format:check && bun run lint && bun run typecheck && bun run typecheck:tsrs && bun run typecheck:tsc && bun run canaries:check && bun run unused:check && bun run duplicates:check && bun run agents:check && bun run test:unit"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261104.1",
-    "@types/bun": "1.4.4",
-    "@types/node": "24.19.2",
-    "@yielded/effect-tsrs": "0.2.3",
-    "effect": "4.1.2",
-    "jscpd": "5.4.2",
-    "knip": "6.44.1",
+    "@cloudflare/workers-types": "catalog:",
+    "@effect/tsgo": "0.73.2",
+    "@oxlint/plugins": "1.94.0",
+    "@types/bun": "catalog:",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "jscpd": "5.4.3",
+    "knip": "6.47.0",
     "lefthook": "2.2.2",
-    "oxfmt": "0.76.0",
-    "oxlint": "1.91.0",
+    "oxc-parser": "0.159.0",
+    "oxfmt": "0.79.0",
+    "oxlint": "1.94.0",
     "oxlint-plugin-complexity": "4.1.0",
-    "tsrs": "0.21.0-ts7.1.0-beta",
-    "typescript": "7.0.2"
+    "repoagents": "1.2.0",
+    "tsrs": "7.1.0-beta.tsrs3",
+    "typescript": "catalog:"
   },
-  "packageManager": "bun@1.4.4"
+  "overrides": {
+    "@effect/platform-browser": "4.2.0",
+    "@effect/platform-bun": "4.2.0",
+    "@effect/platform-node": "4.2.0",
+    "@effect/platform-node-shared": "4.2.0",
+    "@effect/vitest": "4.2.0",
+    "effect": "4.2.0"
+  },
+  "packageManager": "bun@1.4.4",
+  "trustedDependencies": [
+    "esbuild",
+    "workerd"
+  ]
 }

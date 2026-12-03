@@ -1,0 +1,135 @@
+{
+  "version": 2,
+  "skills": {
+    "domain-modeling": {
+      "repository": "mattpocock/skills",
+      "commit": "abeeaf95660ba9e8b7c753eb38f441ca707a8823",
+      "path": "skills/engineering/domain-modeling",
+      "license": "MIT",
+      "licenses": [
+        "LICENSE"
+      ],
+      "treeSha256": "45bcb33893d56d32d760599a706a731e9281e595092740179755608127efdef6",
+      "localTreeSha256": "45bcb33893d56d32d760599a706a731e9281e595092740179755608127efdef6",
+      "unchanged": true
+    },
+    "frontend-design": {
+      "repository": "anthropics/skills",
+      "commit": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+      "path": "skills/frontend-design",
+      "license": "Apache-2.0",
+      "licenses": [
+        "LICENSE.txt"
+      ],
+      "treeSha256": "7e9c2af00fd5b3144f49ce6fb1b16037b392ab9c2f049423b0b6114d99381ba2",
+      "localTreeSha256": "7e9c2af00fd5b3144f49ce6fb1b16037b392ab9c2f049423b0b6114d99381ba2",
+      "unchanged": true
+    },
+    "good-css": {
+      "repository": "vojtaholik/good-css",
+      "commit": "35e0e8c673854ca34d8e1879038e44834c855dfb",
+      "path": "skills/good-css",
+      "license": "MIT",
+      "licenses": [
+        "LICENSE"
+      ],
+      "treeSha256": "c2a7a6b2a292b775cd700bfe8440ea07df308ae5bd379f8a037cf6d795f7b2d4",
+      "localTreeSha256": "4864478c2b6a46a94670f6f3d25522cf585711399d856ef299f8deafcf62e793",
+      "unchanged": false,
+      "adaptation": "Description narrowed to CSS implementation; direction and finish deferred to frontend-design and make-interfaces-feel-better.",
+      "baseCommit": "35e0e8c673854ca34d8e1879038e44834c855dfb"
+    },
+    "grilling": {
+      "repository": "mattpocock/skills",
+      "commit": "abeeaf95660ba9e8b7c753eb38f441ca707a8823",
+      "path": "skills/productivity/grilling",
+      "license": "MIT",
+      "licenses": [
+        "LICENSE"
+      ],
+      "treeSha256": "0defb04508d58e6c87e4dc8c1720c62578bf45dbb86d2fa5a9baab8a6f68996d",
+      "localTreeSha256": "0defb04508d58e6c87e4dc8c1720c62578bf45dbb86d2fa5a9baab8a6f68996d",
+      "unchanged": true
+    },
+    "learn-alchemy": {
+      "repository": "joelhooks/rat-stack",
+      "commit": "25296bbe66a689db9ac732ef1bb92155ef29f02f",
+      "path": "skills/learn-alchemy",
+      "license": "MIT",
+      "licenses": [
+        "LICENSE"
+      ],
+      "treeSha256": "a7c31bc9d0d07cf015cda0612ceabb01c484c23982cb4027ec0ead46f722405f",
+      "localTreeSha256": "a7c31bc9d0d07cf015cda0612ceabb01c484c23982cb4027ec0ead46f722405f",
+      "unchanged": true
+    },
+    "test-behaviour": {
+      "repository": "joelhooks/rat-stack",
+      "commit": "25296bbe66a689db9ac732ef1bb92155ef29f02f",
+      "path": "skills/test-behaviour",
+      "license": "MIT",
+      "licenses": [
+        "LICENSE"
+      ],
+      "treeSha256": "01e3ac232f5dcbdb108fbb7af51507b9d28088ce46e80d5c367e1b8be50a0cf9",
+      "localTreeSha256": "01e3ac232f5dcbdb108fbb7af51507b9d28088ce46e80d5c367e1b8be50a0cf9",
+      "unchanged": true
+    },
+    "thermo-nuclear-code-quality-review": {
+      "repository": "cursor/plugins",
+      "commit": "005d8f6e8ec057b738adcd08a08b30db0478402d",
+      "path": "thermos/skills/thermo-nuclear-code-quality-review",
+      "license": "MIT",
+      "licenses": [
+        "LICENSE"
+      ],
+      "treeSha256": "b92ba8ebcf36f421a22a6af2972325d4e8b56ee397ca7de6734f84806050dbb4",
+      "localTreeSha256": "dce8793eba43c2e18caa103e747f44205d41462c0a9e5eac469dbab277dedd11",
+      "unchanged": false,
+      "adaptation": "agents/openai.yaml added so Codex also treats it as manual-only.",
+      "baseCommit": "005d8f6e8ec057b738adcd08a08b30db0478402d"
+    },
+    "thermo-nuclear-review": {
+      "repository": "cursor/plugins",
+      "commit": "005d8f6e8ec057b738adcd08a08b30db0478402d",
+      "path": "thermos/skills/thermo-nuclear-review",
+      "license": "MIT",
+      "licenses": [
+        "LICENSE"
+      ],
+      "treeSha256": "6555687f1bffa96a3cd813aa7e94707d4aec98465c1184c3d12fbfd034bfc3f0",
+      "localTreeSha256": "6e28f1a80f415ec4c2db5942d1331343f796e48300f3bd64c1c66cac12a0d694",
+      "unchanged": false,
+      "adaptation": "agents/openai.yaml added so Codex also treats it as manual-only.",
+      "baseCommit": "005d8f6e8ec057b738adcd08a08b30db0478402d"
+    },
+    "unslop": {
+      "repository": "cursor/plugins",
+      "commit": "005d8f6e8ec057b738adcd08a08b30db0478402d",
+      "path": "pstack/skills/unslop",
+      "license": "MIT",
+      "licenses": [
+        "LICENSE"
+      ],
+      "treeSha256": "8ccc1d0bebf98bb77486238ca07d7dc7fba9b467aef3ad49477aa64cbcef89aa",
+      "localTreeSha256": "c210fc5f9b706f1582a613e8f743206d2a0ee8db6a5e37994ea2eda58268ddf2",
+      "unchanged": false,
+      "adaptation": "Description scoped to prose; upstream 'Must always apply' contradicts its manual-only flag (cursor/plugins#308, #367). agents/openai.yaml added so Codex also treats it as manual-only.",
+      "baseCommit": "005d8f6e8ec057b738adcd08a08b30db0478402d"
+    },
+    "workers-best-practices": {
+      "repository": "cloudflare/skills",
+      "commit": "14472d57ac968d1a0322a568077277209b259183",
+      "path": "skills/workers-best-practices",
+      "license": "Apache-2.0",
+      "licenses": [
+        "LICENSE"
+      ],
+      "treeSha256": "d5490ccefce4c472ec34b7d78218e358ed2a5d659a6950f79c084b38c2dc1349",
+      "localTreeSha256": "5020ca4d2b13e07aefa9d68bdafbcdc17e28a6cdcb0a40ea141350d82e896fea",
+      "unchanged": false,
+      "adaptation": "Made manual-only (disable-model-invocation: true). agents/openai.yaml disables implicit invocation in Codex.",
+      "baseCommit": "14472d57ac968d1a0322a568077277209b259183"
+    }
+  }
+}

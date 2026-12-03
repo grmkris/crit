@@ -14,5 +14,7 @@ export default defineConfig({
     'template/src/lib/comments.js',
     'references/**',
     'template/pages/**',
+    '.agents/**',
+    '.claude/**',
   ],
 })

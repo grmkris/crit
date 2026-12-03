@@ -50,11 +50,13 @@ const hostOf = (site: SiteConfig): string => {
 const accessFor = (site: SiteConfig, access: Extract<SiteConfig['access'], { kind: 'cloudflare' }>, team: Team) =>
   Effect.gen(function* () {
     if (team.emails.length === 0) {
-      throw new Error('crit: Access needs someone to admit: list emails in crit.config.ts or CRIT_TEAM')
+      return yield* Effect.die(
+        new Error('crit: Access needs someone to admit: list emails in crit.config.ts or CRIT_TEAM'),
+      )
     }
     const host = hostOf(site)
     // The account's one-time PIN login method: looked up, never created or deleted by this stack.
-    const pin = Cloudflare.Access.getIdentityProvider({ type: 'onetimepin' })
+    const pin = Cloudflare.Access.IdentityProvider.lookup({ type: 'onetimepin' })
     const application = yield* Cloudflare.Access.Application('Team', {
       type: 'self_hosted',
       name: site.title,
@@ -128,7 +130,9 @@ export const resources = (site: SiteConfig, dev: DevOptions = {}) =>
   Effect.gen(function* () {
     const testDev = yield* Config.String('ALCHEMY_TEST_DEV').pipe(Config.withDefault(''))
     if (dev.access !== undefined && testDev !== '1') {
-      throw new Error('crit: test keys for Access (dev.access) are for local tests only, never a deploy')
+      return yield* Effect.die(
+        new Error('crit: test keys for Access (dev.access) are for local tests only, never a deploy'),
+      )
     }
     // People listed outside Git (team.ts), joined with the config's.
     const team = joinTeam(listed(site), yield* Config.String('CRIT_TEAM').pipe(Config.withDefault('')))

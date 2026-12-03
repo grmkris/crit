@@ -61,7 +61,10 @@
           "effect/http-api",
           "effect/rpc",
           "effect/crypto",
-          "effect/ai"
+          "effect/ai",
+          "effect/ui",
+          "effect/ui/html",
+          "effect/ui/kit"
         ],
         "overrides": [
           {
