@@ -75,11 +75,29 @@ export const ApiClient = {
   getFeed: (query: FeedQuery) => requestJson(feedUrlOf(query), FeedResponse),
   getComments: (slug: string) =>
     requestJson(`/${encodeURIComponent(slug)}/_crit/comments?page=${encodeURIComponent(slug)}`, PageCommentsPayload),
-  addComment: (slug: string, body: string, parentId: string | null) =>
-    requestJson(`/${encodeURIComponent(slug)}/_crit/comments`, CommentView, {
+  addComment: (input: {
+    readonly slug: string
+    readonly body: string
+    readonly parentId: string | null
+    readonly anchor: string
+    readonly anchorText: string
+  }) =>
+    requestJson(`/${encodeURIComponent(input.slug)}/_crit/comments`, CommentView, {
       method: 'POST',
-      body: JSON.stringify({ page: slug, anchor: 'post', anchorText: '', parentId, body }),
+      body: JSON.stringify({
+        page: input.slug,
+        anchor: input.anchor,
+        anchorText: input.anchorText,
+        parentId: input.parentId,
+        body: input.body,
+      }),
     }),
+  deleteComment: (slug: string, commentId: string) =>
+    requestJson(
+      `/${encodeURIComponent(slug)}/_crit/comments/${encodeURIComponent(commentId)}`,
+      Schema.Struct({ deleted: Schema.Boolean }),
+      { method: 'DELETE' },
+    ),
   setCommentStatus: (slug: string, commentId: string, status: 'open' | 'resolved') =>
     requestJson(`/${encodeURIComponent(slug)}/_crit/comments/${encodeURIComponent(commentId)}`, CommentView, {
       method: 'PATCH',

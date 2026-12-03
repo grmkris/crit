@@ -102,6 +102,7 @@ export const TextInput = <Msg>(
 export const TextArea = <Msg>(
   h: Html.H<Msg>,
   options: {
+    readonly id?: string | undefined
     readonly value: string
     readonly placeholder?: string | undefined
     readonly rows?: number | undefined
@@ -119,7 +120,8 @@ export const TextArea = <Msg>(
     .prop('value', options.value)
     .attr('rows', String(options.rows ?? 4))
     .on('input', ({ value }) => options.onInput(value))
-  return options.placeholder === undefined ? el : el.attr('placeholder', options.placeholder)
+  const withId = options.id === undefined ? el : el.attr('id', options.id)
+  return options.placeholder === undefined ? withId : withId.attr('placeholder', options.placeholder)
 }
 
 const AVATAR_TONES = [

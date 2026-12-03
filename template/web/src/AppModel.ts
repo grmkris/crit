@@ -4,8 +4,8 @@ import { UiSchema } from 'effect/ui'
 import { CommentView } from '../../src/CommentModel.ts'
 import { AgentTokenView, FeedItemView, LinkResponse, Visibility } from '../../src/Model.ts'
 import { MeView } from './ApiClient.ts'
+import { emptyUrlState, KindTabSchema, UrlState } from './UrlState.ts'
 
-const KindTabSchema = Schema.Literals(['all', 'page', 'post'])
 const McpTabSchema = Schema.Literals(['mysi', 'direct', 'cli'])
 
 const MintedAgentSchema = Schema.Struct({
@@ -17,6 +17,11 @@ export type MintedAgent = typeof MintedAgentSchema.Type
 const CreatedLinkSchema = Schema.Struct({
   slug: Schema.String,
   link: LinkResponse,
+})
+
+const SelectedAnchorSchema = Schema.Struct({
+  anchor: Schema.String,
+  anchorText: Schema.String,
 })
 
 export const AppModel = Schema.Struct({
@@ -39,6 +44,9 @@ export const AppModel = Schema.Struct({
   commentsOpen: Schema.Boolean,
   shareOpen: Schema.Boolean,
   activeComments: Schema.Array(CommentView),
+  selectedAnchor: Schema.NullOr(SelectedAnchorSchema),
+  showResolvedComments: Schema.Boolean,
+  confirmDeleteCommentId: Schema.NullOr(Schema.String),
   commentDraft: Schema.String,
   replyToId: Schema.NullOr(Schema.String),
   passwordDraft: Schema.String,
@@ -86,8 +94,13 @@ export const AppMessage = UiSchema.TaggedEnum({
   ToggledCardMenu: { slug: Schema.NullOr(Schema.String) },
   OpenedPost: { slug: Schema.String, openComments: Schema.Boolean },
   ClosedPost: {},
-  SyncedPostFromUrl: { slug: Schema.NullOr(Schema.String) },
+  SyncedFromUrl: { state: UrlState },
   ToggledCommentsDrawer: {},
+  SelectedAnchorFromPage: { slug: Schema.String, anchor: Schema.String, anchorText: Schema.String },
+  ClearedSelectedAnchor: {},
+  ClickedFocusAnchor: { anchor: Schema.String },
+  ToggledShowResolvedComments: {},
+  ClickedDeleteComment: { slug: Schema.String, commentId: Schema.String },
   ToggledSharePanel: {},
   ChangedCommentDraft: { value: Schema.String },
   SelectedReplyTo: { id: Schema.NullOr(Schema.String) },
@@ -131,24 +144,27 @@ export const AppMessage = UiSchema.TaggedEnum({
 })
 export type AppMessage = typeof AppMessage.Type
 
-export const initialModel = (initialSlug: string | null = null): AppModel => ({
+export const initialModel = (url: UrlState = emptyUrlState): AppModel => ({
   loading: true,
   me: null,
   items: [],
   channels: [],
   agents: [],
   owners: [],
-  kindTab: 'all',
-  needsReviewOnly: false,
-  channelFilter: null,
-  agentFilter: null,
-  ownerFilter: null,
-  searchQuery: '',
+  kindTab: url.kind,
+  needsReviewOnly: url.review,
+  channelFilter: url.channel,
+  agentFilter: url.agent,
+  ownerFilter: url.owner,
+  searchQuery: url.q,
   menuSlug: null,
-  activeSlug: initialSlug,
-  commentsOpen: false,
+  activeSlug: url.post,
+  commentsOpen: url.post !== null && url.comments,
   shareOpen: false,
   activeComments: [],
+  selectedAnchor: null,
+  showResolvedComments: false,
+  confirmDeleteCommentId: null,
   commentDraft: '',
   replyToId: null,
   passwordDraft: '',
@@ -169,6 +185,25 @@ export const initialModel = (initialSlug: string | null = null): AppModel => ({
   toast: null,
   error: null,
 })
+
+export const urlStateOf = (model: AppModel): UrlState => ({
+  post: model.activeSlug,
+  comments: model.activeSlug !== null && model.commentsOpen,
+  kind: model.kindTab,
+  review: model.needsReviewOnly,
+  channel: model.channelFilter,
+  agent: model.agentFilter,
+  owner: model.ownerFilter,
+  q: model.searchQuery.trim(),
+})
+
+export const hasActiveFilters = (model: AppModel): boolean =>
+  model.kindTab !== 'all' ||
+  model.needsReviewOnly ||
+  model.channelFilter !== null ||
+  model.agentFilter !== null ||
+  model.ownerFilter !== null ||
+  model.searchQuery.trim() !== ''
 
 /** Builds a concise 2-line handoff prompt so pointing another agent at any post takes one click. */
 export const handoffPromptOf = (slug: string, origin: string): string =>

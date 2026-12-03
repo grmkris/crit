@@ -3,7 +3,37 @@ import { Effect } from 'effect'
 import { Story } from 'effect/ui/testing'
 import { App } from '../web/src/App.ts'
 import { AppMessage, handoffPromptOf, relativeTime } from '../web/src/AppModel.ts'
-import { CopyTextCmd, LoadComments, LoadFeed, LoadMe, LoadTokens, SyncUrlCmd } from '../web/src/Commands.ts'
+import {
+  AddCommentCmd,
+  CopyTextCmd,
+  LoadComments,
+  LoadFeed,
+  LoadMe,
+  LoadTokens,
+  NotifyFrameCmd,
+  SyncUrlCmd,
+} from '../web/src/Commands.ts'
+import { emptyUrlState, formatUrlState, parseUrlState } from '../web/src/UrlState.ts'
+
+const sampleMe = (builtinAuth = false) => ({
+  email: 'kris@example.com',
+  name: 'Kris',
+  title: 'Crit Board',
+  lead: 'Findings',
+  origin: 'https://crit.example.com',
+  publicPages: true,
+  sharing: true,
+  builtinAuth,
+})
+
+const bootStory = (channels: ReadonlyArray<string> = [], owners: ReadonlyArray<string> = []) =>
+  Effect.gen(function* () {
+    const story = yield* Story.make(App, {})
+    story
+      .resolve(LoadMe, AppMessage.LoadedMe({ me: sampleMe(false) }))
+      .resolve(LoadFeed, AppMessage.LoadedFeed({ items: [], channels: [...channels], agents: [], owners: [...owners] }))
+    return story
+  })
 
 describe('effect/ui crit coordination board', () => {
   it('loads profile and feed on init, opens Viewer Shell, and copies agent handoff prompts', () => {
@@ -16,21 +46,7 @@ describe('effect/ui crit coordination board', () => {
       )
 
       story
-        .resolve(
-          LoadMe,
-          AppMessage.LoadedMe({
-            me: {
-              email: 'kris@example.com',
-              name: 'Kris',
-              title: 'Crit Board',
-              lead: 'Findings',
-              origin: 'https://crit.example.com',
-              publicPages: true,
-              sharing: true,
-              builtinAuth: true,
-            },
-          }),
-        )
+        .resolve(LoadMe, AppMessage.LoadedMe({ me: sampleMe(true) }))
         .resolve(
           LoadFeed,
           AppMessage.LoadedFeed({ items: [], channels: ['auth'], agents: ['claude'], owners: ['Kris'] }),
@@ -42,7 +58,10 @@ describe('effect/ui crit coordination board', () => {
 
       story
         .send(AppMessage.OpenedPost({ slug: 'auth-spike', openComments: true }))
-        .expectExact(SyncUrlCmd.make({ slug: 'auth-spike' }), LoadComments.make({ slug: 'auth-spike' }))
+        .expectExact(
+          SyncUrlCmd.make({ state: { ...emptyUrlState, post: 'auth-spike', comments: true }, replace: false }),
+          LoadComments.make({ slug: 'auth-spike' }),
+        )
         .resolve(SyncUrlCmd, AppMessage.ClearedFeedback())
         .resolve(LoadComments, AppMessage.LoadedComments({ slug: 'auth-spike', comments: [] }))
 
@@ -72,9 +91,118 @@ describe('effect/ui crit coordination board', () => {
 
       story
         .send(AppMessage.PressedShortcut({ key: 'Escape' }))
-        .expectExact(SyncUrlCmd.make({ slug: null }))
+        .expectExact(SyncUrlCmd.make({ state: emptyUrlState, replace: false }))
         .resolve(SyncUrlCmd, AppMessage.ClearedFeedback())
       expect(story.model.activeSlug).toBeNull()
+    }).pipe(Effect.scoped, Effect.runSync)
+  })
+
+  it('unifies inline page anchors with the Viewer Shell comments drawer and syncs the iframe', () => {
+    Effect.gen(function* () {
+      const story = yield* bootStory()
+
+      story
+        .send(AppMessage.OpenedPost({ slug: 'review-loop', openComments: false }))
+        .resolve(SyncUrlCmd, AppMessage.ClearedFeedback())
+        .resolve(LoadComments, AppMessage.LoadedComments({ slug: 'review-loop', comments: [] }))
+
+      expect(story.model.commentsOpen).toBe(false)
+
+      // Clicking a heading, quote, or diagram inside the iframe opens the single drawer pinned to that anchor
+      story
+        .send(
+          AppMessage.SelectedAnchorFromPage({
+            slug: 'review-loop',
+            anchor: 's1/h2/abc123',
+            anchorText: 'Retry schedule',
+          }),
+        )
+        .expectExact(
+          SyncUrlCmd.make({ state: { ...emptyUrlState, post: 'review-loop', comments: true }, replace: true }),
+          LoadComments.make({ slug: 'review-loop' }),
+        )
+        .resolve(SyncUrlCmd, AppMessage.ClearedFeedback())
+        .resolve(LoadComments, AppMessage.LoadedComments({ slug: 'review-loop', comments: [] }))
+
+      expect(story.model.commentsOpen).toBe(true)
+      expect(story.model.selectedAnchor).toEqual({ anchor: 's1/h2/abc123', anchorText: 'Retry schedule' })
+
+      story
+        .send(AppMessage.ChangedCommentDraft({ value: 'Make the third retry 25m.' }))
+        .send(AppMessage.SubmittedComment())
+        .expectExact(
+          AddCommentCmd.make({
+            slug: 'review-loop',
+            body: 'Make the third retry 25m.',
+            parentId: null,
+            anchor: 's1/h2/abc123',
+            anchorText: 'Retry schedule',
+          }),
+        )
+        .resolve(AddCommentCmd, AppMessage.AddedComment({ slug: 'review-loop' }))
+        .expectExact(
+          LoadComments.make({ slug: 'review-loop' }),
+          LoadFeed.make({ channel: null, agent: null, owner: null, kind: 'all', needsReview: false, q: '' }),
+          NotifyFrameCmd.make({ action: 'refresh', anchor: null }),
+        )
+        .resolve(LoadComments, AppMessage.LoadedComments({ slug: 'review-loop', comments: [] }))
+        .resolve(LoadFeed, AppMessage.LoadedFeed({ items: [], channels: [], agents: [], owners: [] }))
+        .resolve(NotifyFrameCmd, AppMessage.ClearedFeedback())
+
+      story
+        .send(AppMessage.ClickedFocusAnchor({ anchor: 's1/h2/abc123' }))
+        .expectExact(NotifyFrameCmd.make({ action: 'focus', anchor: 's1/h2/abc123' }))
+        .resolve(NotifyFrameCmd, AppMessage.ClearedFeedback())
+    }).pipe(Effect.scoped, Effect.runSync)
+  })
+
+  it('syncs feed filters, post view, and browser history bidirectionally with the URL', () => {
+    const parsed = parseUrlState('?channel=kris.gg&owner=Kris&kind=page&review=1&q=globe&post=demo&comments=1')
+    expect(parsed).toEqual({
+      post: 'demo',
+      comments: true,
+      kind: 'page',
+      review: true,
+      channel: 'kris.gg',
+      agent: null,
+      owner: 'Kris',
+      q: 'globe',
+    })
+    expect(formatUrlState(parsed)).toBe('/?post=demo&comments=1&kind=page&review=1&channel=kris.gg&owner=Kris&q=globe')
+    expect(formatUrlState(emptyUrlState)).toBe('/')
+
+    Effect.gen(function* () {
+      const story = yield* bootStory(['kris.gg'], ['Kris'])
+
+      const filtered = { ...emptyUrlState, channel: 'kris.gg' }
+      story
+        .send(AppMessage.SelectedChannel({ channel: 'kris.gg' }))
+        .expectExact(
+          SyncUrlCmd.make({ state: filtered, replace: false }),
+          LoadFeed.make({ channel: 'kris.gg', agent: null, owner: null, kind: 'all', needsReview: false, q: '' }),
+        )
+        .resolve(SyncUrlCmd, AppMessage.ClearedFeedback())
+        .resolve(LoadFeed, AppMessage.LoadedFeed({ items: [], channels: ['kris.gg'], agents: [], owners: ['Kris'] }))
+
+      story
+        .send(AppMessage.OpenedPost({ slug: 'kris-gg-lab', openComments: false }))
+        .expectExact(
+          SyncUrlCmd.make({ state: { ...filtered, post: 'kris-gg-lab' }, replace: false }),
+          LoadComments.make({ slug: 'kris-gg-lab' }),
+        )
+        .resolve(SyncUrlCmd, AppMessage.ClearedFeedback())
+        .resolve(LoadComments, AppMessage.LoadedComments({ slug: 'kris-gg-lab', comments: [] }))
+
+      // Browser Back restores the previous filtered feed state
+      story
+        .send(AppMessage.SyncedFromUrl({ state: { ...emptyUrlState, owner: 'Kris' } }))
+        .expectExact(
+          LoadFeed.make({ channel: null, agent: null, owner: 'Kris', kind: 'all', needsReview: false, q: '' }),
+        )
+        .resolve(LoadFeed, AppMessage.LoadedFeed({ items: [], channels: ['kris.gg'], agents: [], owners: ['Kris'] }))
+      expect(story.model.activeSlug).toBeNull()
+      expect(story.model.channelFilter).toBeNull()
+      expect(story.model.ownerFilter).toBe('Kris')
     }).pipe(Effect.scoped, Effect.runSync)
   })
 

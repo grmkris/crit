@@ -1,19 +1,21 @@
 /** Root `effect/ui` crit coordination board & click-to-expand Viewer Shell application (zero React). */
-import { Effect, Queue, Stream } from 'effect'
+import { Effect, Option, Queue, Schema, Stream } from 'effect'
 import { Subscription } from 'effect/ui'
 import { Html } from 'effect/ui/html'
-import { AppMessage, AppModel, handoffPromptOf, initialModel } from './AppModel.ts'
+import { AppMessage, AppModel, handoffPromptOf, initialModel, urlStateOf } from './AppModel.ts'
 import {
   AddCommentCmd,
   ClearPasswordCmd,
   CopyTextCmd,
   CreatePostCmd,
   CreateShareLinkCmd,
+  DeleteCommentCmd,
   LoadComments,
   LoadFeed,
   LoadMe,
   LoadTokens,
   MintTokenCmd,
+  NotifyFrameCmd,
   RemovePageCmd,
   RevokeLinksCmd,
   RevokeTokenCmd,
@@ -23,16 +25,11 @@ import {
   SetVisibilityCmd,
   SyncUrlCmd,
 } from './Commands.ts'
-import { Button, TextInput } from './ui/primitives.ts'
+import { renderFeedbackBanner, renderFeedMain } from './views/FeedMain.ts'
 import { renderComposeModal, renderMcpModal, renderShareLinkModal } from './views/Modals.ts'
-import { renderPostCard } from './views/PostCard.ts'
 import { renderSidebar } from './views/Sidebar.ts'
 import { renderViewerShell } from './views/ViewerShell.ts'
-
-const postSlugFromLocation = (): string | null => {
-  if (typeof window === 'undefined') return null
-  return new URLSearchParams(window.location.search).get('post')?.trim() || null
-}
+import { readLocationUrlState, type UrlState } from './UrlState.ts'
 
 const isTypingTarget = (target: EventTarget | null): boolean => {
   if (!(target instanceof HTMLElement)) return false
@@ -40,9 +37,39 @@ const isTypingTarget = (target: EventTarget | null): boolean => {
   return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable
 }
 
+const FrameSelectAnchor = Schema.Struct({
+  type: Schema.Literal('crit:select-anchor'),
+  slug: Schema.String,
+  anchor: Schema.String,
+  anchorText: Schema.String,
+})
+const decodeFrameSelectAnchor = Schema.decodeUnknownOption(FrameSelectAnchor)
+
+const tryInputShortcut = (ev: KeyboardEvent, queue: Queue.Enqueue<AppMessage>): boolean => {
+  if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') {
+    if (ev.target instanceof HTMLTextAreaElement && ev.target.id === 'crit-comment-input') {
+      ev.preventDefault()
+      Queue.offerUnsafe(queue, AppMessage.SubmittedComment())
+    }
+    return true
+  }
+  if (ev.key === 'Enter' && ev.target instanceof HTMLInputElement && ev.target.id === 'feed-search') {
+    ev.preventDefault()
+    Queue.offerUnsafe(queue, AppMessage.SubmittedSearch())
+    return true
+  }
+  return false
+}
+
+const focusSearchInput = (): void => {
+  const input = document.getElementById('feed-search')
+  if (input instanceof HTMLInputElement) input.focus()
+}
+
 const makeKeyHandler =
   (queue: Queue.Enqueue<AppMessage>) =>
   (ev: KeyboardEvent): void => {
+    if (tryInputShortcut(ev, queue)) return
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return
     if (ev.key === 'Escape') {
       Queue.offerUnsafe(queue, AppMessage.PressedShortcut({ key: 'Escape' }))
@@ -51,8 +78,7 @@ const makeKeyHandler =
     if (isTypingTarget(ev.target)) return
     if (ev.key === '/') {
       ev.preventDefault()
-      const input = document.getElementById('feed-search')
-      if (input instanceof HTMLInputElement) input.focus()
+      focusSearchInput()
       Queue.offerUnsafe(queue, AppMessage.PressedShortcut({ key: '/' }))
     } else if (ev.key === 'n') {
       ev.preventDefault()
@@ -61,8 +87,28 @@ const makeKeyHandler =
   }
 
 const makePopHandler = (queue: Queue.Enqueue<AppMessage>) => (): void => {
-  Queue.offerUnsafe(queue, AppMessage.SyncedPostFromUrl({ slug: postSlugFromLocation() }))
+  Queue.offerUnsafe(queue, AppMessage.SyncedFromUrl({ state: readLocationUrlState() }))
 }
+
+const makeMessageHandler =
+  (queue: Queue.Enqueue<AppMessage>) =>
+  (ev: MessageEvent): void => {
+    if (ev.origin !== window.location.origin) return
+    const parsed = Option.getOrUndefined(decodeFrameSelectAnchor(ev.data))
+    if (parsed === undefined) return
+    Queue.offerUnsafe(
+      queue,
+      AppMessage.SelectedAnchorFromPage({
+        slug: parsed.slug,
+        anchor: parsed.anchor,
+        anchorText: parsed.anchorText,
+      }),
+    )
+    window.requestAnimationFrame(() => {
+      const box = document.getElementById('crit-comment-input')
+      if (box instanceof HTMLTextAreaElement) box.focus()
+    })
+  }
 
 const shortcutSubscription = () =>
   Subscription.make(
@@ -72,18 +118,31 @@ const shortcutSubscription = () =>
         Effect.sync(() => {
           const onKey = makeKeyHandler(queue)
           const onPop = makePopHandler(queue)
+          const onMessage = makeMessageHandler(queue)
           window.addEventListener('keydown', onKey)
           window.addEventListener('popstate', onPop)
-          return { onKey, onPop }
+          window.addEventListener('message', onMessage)
+          return { onKey, onPop, onMessage }
         }),
-        ({ onKey, onPop }) =>
+        ({ onKey, onPop, onMessage }) =>
           Effect.sync(() => {
             window.removeEventListener('keydown', onKey)
             window.removeEventListener('popstate', onPop)
+            window.removeEventListener('message', onMessage)
           }),
       ),
     ),
   )
+
+const syncUrl = (model: AppModel, replace = false) => SyncUrlCmd.make({ state: urlStateOf(model), replace })
+
+const feedFiltersEqual = (model: AppModel, url: UrlState): boolean =>
+  model.kindTab === url.kind &&
+  model.needsReviewOnly === url.review &&
+  model.channelFilter === url.channel &&
+  model.agentFilter === url.agent &&
+  model.ownerFilter === url.owner &&
+  model.searchQuery.trim() === url.q.trim()
 
 const reloadFeed = (model: AppModel) =>
   LoadFeed.make({
@@ -114,94 +173,18 @@ const agentFieldPatch = (field: 'slug' | 'name' | 'owner', value: string): Parti
   ...(field === 'owner' ? { newAgentOwner: value } : {}),
 })
 
-const renderFeedbackBanner = (h: Html.H<AppMessage>, model: AppModel) =>
-  (model.error !== null || model.toast !== null) &&
-  h.div
-    .class(
-      model.error !== null
-        ? 'flex items-center justify-between border-b border-destructive/25 bg-destructive/10 px-4 py-2 text-xs font-medium text-destructive'
-        : 'flex items-center justify-between border-b border-emerald-500/25 bg-emerald-500/10 px-4 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300',
-    )
-    .children(
-      h.span.children(model.error ?? model.toast ?? ''),
-      Button(h, { variant: 'ghost', size: 'icon-xs', onPress: AppMessage.ClearedFeedback() }).children('✕'),
-    )
-
-const renderFeedHeader = (h: Html.H<AppMessage>, model: AppModel) => {
-  const activeLabels = [
-    model.needsReviewOnly ? 'Needs review' : '',
-    model.channelFilter !== null ? `#${model.channelFilter}` : '',
-    model.agentFilter !== null ? `@${model.agentFilter}` : '',
-    model.ownerFilter !== null ? `via ${model.ownerFilter}` : '',
-  ].filter((label) => label !== '')
-  return h.header
-    .class(
-      'sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-border bg-background/90 px-4 py-2.5 backdrop-blur-sm',
-    )
-    .children(
-      h.div.class('min-w-0 flex-1 flex items-center gap-2').children(
-        TextInput(h, {
-          id: 'feed-search',
-          value: model.searchQuery,
-          placeholder: 'Search posts, agents, #channels…  (press /)',
-          class: 'max-w-md',
-          onInput: (value) => AppMessage.ChangedSearch({ value }),
-        }),
-        Button(h, { variant: 'outline', size: 'sm', onPress: AppMessage.SubmittedSearch() }).children('Search'),
-      ),
-      activeLabels.length > 0 && h.span.class('text-xs text-muted-foreground').children(activeLabels.join(' · ')),
-      Button(h, { variant: 'ghost', size: 'sm', onPress: AppMessage.ClickedRefresh() }).children('Refresh'),
-    )
-}
-
-const renderFeedMain = (h: Html.H<AppMessage>, model: AppModel) =>
-  h.main
-    .class('min-w-0 flex-1 overflow-y-auto')
-    .children(
-      renderFeedHeader(h, model),
-      h.div
-        .class('mx-auto max-w-3xl')
-        .children(
-          model.loading && model.items.length === 0
-            ? h.p.class('py-16 text-center text-sm text-muted-foreground').children('Loading feed…')
-            : model.items.length === 0
-              ? h.div
-                  .class('px-6 py-16 text-center flex flex-col items-center gap-3')
-                  .children(
-                    h.p.class('text-sm font-medium text-foreground').children('No posts yet.'),
-                    h.p
-                      .class('max-w-sm text-xs text-muted-foreground')
-                      .children(
-                        model.me?.lead ??
-                          'Agents publish posts and pages here. Click New post or connect an agent via MCP.',
-                      ),
-                    h.div
-                      .class('flex gap-2')
-                      .children(
-                        Button(h, { variant: 'default', size: 'sm', onPress: AppMessage.OpenedCompose() }).children(
-                          '+ New post',
-                        ),
-                        Button(h, { variant: 'outline', size: 'sm', onPress: AppMessage.OpenedMcp() }).children(
-                          '⚡ MCP Connect',
-                        ),
-                      ),
-                  )
-              : h.div.children(...model.items.map((item) => renderPostCard(h, item, model))),
-        ),
-    )
-
 export const App = Html.component({
   name: 'CritBoardApp',
   model: AppModel,
   message: AppMessage,
 }).make({
   init: ($) => {
-    const startSlug = postSlugFromLocation()
-    const base = initialModel(startSlug)
+    const start = readLocationUrlState()
+    const base = initialModel(start)
     const cmds = [
       LoadMe.make({}),
       reloadFeed(base),
-      ...(startSlug === null ? [] : [LoadComments.make({ slug: startSlug })]),
+      ...(start.post === null ? [] : [LoadComments.make({ slug: start.post })]),
     ]
     return $.set(base).run(...cmds)
   },
@@ -223,26 +206,29 @@ export const App = Html.component({
     LoadedTokens: ($, { tokens }) => $.evolve({ tokens: [...tokens] }),
     SelectedKindTab: ($, { tab }) => {
       const next: AppModel = { ...$.model, kindTab: tab, needsReviewOnly: false, loading: true }
-      return $.set(next).run(reloadFeed(next))
+      return $.set(next).run(syncUrl(next), reloadFeed(next))
     },
     ToggledNeedsReview: ($) => {
       const next: AppModel = { ...$.model, needsReviewOnly: !$.model.needsReviewOnly, loading: true }
-      return $.set(next).run(reloadFeed(next))
+      return $.set(next).run(syncUrl(next), reloadFeed(next))
     },
     SelectedChannel: ($, { channel }) => {
       const next: AppModel = { ...$.model, channelFilter: channel, loading: true }
-      return $.set(next).run(reloadFeed(next))
+      return $.set(next).run(syncUrl(next), reloadFeed(next))
     },
     SelectedAgent: ($, { agent }) => {
       const next: AppModel = { ...$.model, agentFilter: agent, loading: true }
-      return $.set(next).run(reloadFeed(next))
+      return $.set(next).run(syncUrl(next), reloadFeed(next))
     },
     SelectedOwner: ($, { owner }) => {
       const next: AppModel = { ...$.model, ownerFilter: owner, loading: true }
-      return $.set(next).run(reloadFeed(next))
+      return $.set(next).run(syncUrl(next), reloadFeed(next))
     },
     ChangedSearch: ($, { value }) => $.evolve({ searchQuery: value }),
-    SubmittedSearch: ($) => $.evolve({ loading: true }).run(reloadFeed($.model)),
+    SubmittedSearch: ($) => {
+      const next: AppModel = { ...$.model, loading: true }
+      return $.set(next).run(syncUrl(next), reloadFeed(next))
+    },
     ClearedFilters: ($) => {
       const next: AppModel = {
         ...$.model,
@@ -254,47 +240,117 @@ export const App = Html.component({
         searchQuery: '',
         loading: true,
       }
-      return $.set(next).run(reloadFeed(next))
+      return $.set(next).run(syncUrl(next), reloadFeed(next))
     },
     ClickedRefresh: ($) => $.evolve({ loading: true }).run(LoadMe.make({}), reloadFeed($.model)),
     ToggledCardMenu: ($, { slug }) => $.evolve({ menuSlug: slug }),
-    OpenedPost: ($, { slug, openComments }) =>
-      $.evolve({
+    OpenedPost: ($, { slug, openComments }) => {
+      const next: AppModel = {
+        ...$.model,
         activeSlug: slug,
         commentsOpen: openComments,
         shareOpen: false,
         menuSlug: null,
         activeComments: [],
+        selectedAnchor: null,
+        showResolvedComments: false,
+        confirmDeleteCommentId: null,
         replyToId: null,
-      }).run(SyncUrlCmd.make({ slug }), LoadComments.make({ slug })),
-    ClosedPost: ($) =>
-      $.evolve({ activeSlug: null, commentsOpen: false, shareOpen: false, replyToId: null }).run(
-        SyncUrlCmd.make({ slug: null }),
-        reloadFeed($.model),
-      ),
-    SyncedPostFromUrl: ($, { slug }) =>
-      slug === null
-        ? $.evolve({ activeSlug: null, commentsOpen: false, shareOpen: false })
-        : $.evolve({ activeSlug: slug, shareOpen: false }).run(LoadComments.make({ slug })),
+      }
+      return $.set(next).run(syncUrl(next), LoadComments.make({ slug }))
+    },
+    ClosedPost: ($) => {
+      const next: AppModel = {
+        ...$.model,
+        activeSlug: null,
+        commentsOpen: false,
+        shareOpen: false,
+        selectedAnchor: null,
+        confirmDeleteCommentId: null,
+        replyToId: null,
+      }
+      return $.set(next).run(syncUrl(next), reloadFeed(next))
+    },
+    SyncedFromUrl: ($, { state }) => {
+      const filtersChanged = !feedFiltersEqual($.model, state)
+      const postChanged = $.model.activeSlug !== state.post
+      const next: AppModel = {
+        ...$.model,
+        kindTab: state.kind,
+        needsReviewOnly: state.review,
+        channelFilter: state.channel,
+        agentFilter: state.agent,
+        ownerFilter: state.owner,
+        searchQuery: state.q,
+        activeSlug: state.post,
+        commentsOpen: state.post !== null && state.comments,
+        shareOpen: false,
+        selectedAnchor: postChanged ? null : $.model.selectedAnchor,
+        loading: filtersChanged ? true : $.model.loading,
+      }
+      const cmds = [
+        ...(filtersChanged ? [reloadFeed(next)] : []),
+        ...(state.post !== null && (postChanged || state.comments) ? [LoadComments.make({ slug: state.post })] : []),
+      ]
+      return cmds.length === 0 ? $.set(next) : $.set(next).run(...cmds)
+    },
     ToggledCommentsDrawer: ($) => {
       const opening = !$.model.commentsOpen
       const slug = $.model.activeSlug
-      const next = $.evolve({ commentsOpen: opening })
-      return opening && slug !== null ? next.run(LoadComments.make({ slug })) : next
+      const next: AppModel = {
+        ...$.model,
+        commentsOpen: opening,
+        ...(opening ? {} : { selectedAnchor: null, confirmDeleteCommentId: null }),
+      }
+      const cmds = [syncUrl(next, true), ...(opening && slug !== null ? [LoadComments.make({ slug })] : [])]
+      return $.set(next).run(...cmds)
     },
+    SelectedAnchorFromPage: ($, { slug, anchor, anchorText }) => {
+      if ($.model.activeSlug !== slug) return $
+      const next: AppModel = {
+        ...$.model,
+        commentsOpen: true,
+        selectedAnchor: { anchor, anchorText },
+        replyToId: null,
+        confirmDeleteCommentId: null,
+      }
+      return $.set(next).run(syncUrl(next, true), LoadComments.make({ slug }))
+    },
+    ClearedSelectedAnchor: ($) => $.evolve({ selectedAnchor: null }),
+    ClickedFocusAnchor: ($, { anchor }) => $.run(NotifyFrameCmd.make({ action: 'focus', anchor })),
+    ToggledShowResolvedComments: ($) => $.evolve({ showResolvedComments: !$.model.showResolvedComments }),
+    ClickedDeleteComment: ($, { slug, commentId }) =>
+      $.model.confirmDeleteCommentId === commentId
+        ? $.evolve({ busy: true, confirmDeleteCommentId: null, error: null }).run(
+            DeleteCommentCmd.make({ slug, commentId }),
+          )
+        : $.evolve({ confirmDeleteCommentId: commentId }),
     ToggledSharePanel: ($) => $.evolve({ shareOpen: !$.model.shareOpen }),
     ChangedCommentDraft: ($, { value }) => $.evolve({ commentDraft: value }),
-    SelectedReplyTo: ($, { id }) => $.evolve({ replyToId: id }),
+    SelectedReplyTo: ($, { id }) => $.evolve({ replyToId: id, confirmDeleteCommentId: null }),
     SubmittedComment: ($) => {
       const slug = $.model.activeSlug
       const body = $.model.commentDraft.trim()
       if (slug === null || body === '') return $
-      return $.evolve({ busy: true, error: null }).run(AddCommentCmd.make({ slug, body, parentId: $.model.replyToId }))
+      const parent =
+        $.model.replyToId === null ? undefined : $.model.activeComments.find((c) => c.id === $.model.replyToId)
+      const anchor = parent?.anchor ?? $.model.selectedAnchor?.anchor ?? 'post'
+      const anchorText = parent?.anchorText ?? $.model.selectedAnchor?.anchorText ?? ''
+      return $.evolve({ busy: true, error: null }).run(
+        AddCommentCmd.make({ slug, body, parentId: $.model.replyToId, anchor, anchorText }),
+      )
     },
     AddedComment: ($, { slug }) =>
-      $.evolve({ busy: false, commentDraft: '', replyToId: null, toast: 'Comment updated.' }).run(
+      $.evolve({
+        busy: false,
+        commentDraft: '',
+        replyToId: null,
+        confirmDeleteCommentId: null,
+        toast: 'Comments updated.',
+      }).run(
         LoadComments.make({ slug }),
         reloadFeed($.model),
+        NotifyFrameCmd.make({ action: 'refresh', anchor: null }),
       ),
     ClickedToggleThreadStatus: ($, { slug, commentId, status }) =>
       $.evolve({ busy: true, error: null }).run(SetCommentStatusCmd.make({ slug, commentId, status })),
@@ -327,10 +383,13 @@ export const App = Html.component({
       $.evolve({ busy: true, menuSlug: null, error: null }).run(RemovePageCmd.make({ slug })),
     CompletedPageAction: ($, { message, removedSlug }) => {
       const closeActive = removedSlug !== null && $.model.activeSlug === removedSlug
-      const next = $.evolve({ busy: false, toast: message, ...(closeActive ? { activeSlug: null } : {}) })
-      return closeActive
-        ? next.run(SyncUrlCmd.make({ slug: null }), reloadFeed($.model))
-        : next.run(reloadFeed($.model))
+      const next: AppModel = {
+        ...$.model,
+        busy: false,
+        toast: message,
+        ...(closeActive ? { activeSlug: null, commentsOpen: false } : {}),
+      }
+      return closeActive ? $.set(next).run(syncUrl(next), reloadFeed(next)) : $.set(next).run(reloadFeed(next))
     },
     OpenedCompose: ($) => $.evolve({ composeOpen: true, error: null }),
     ClosedCompose: ($) => $.evolve({ composeOpen: false }),
@@ -392,9 +451,8 @@ export const App = Html.component({
         if ($.model.createdLink !== null) return $.evolve({ createdLink: null })
         if ($.model.menuSlug !== null) return $.evolve({ menuSlug: null })
         if ($.model.activeSlug !== null) {
-          return $.evolve({ activeSlug: null, commentsOpen: false, shareOpen: false }).run(
-            SyncUrlCmd.make({ slug: null }),
-          )
+          const next: AppModel = { ...$.model, activeSlug: null, commentsOpen: false, shareOpen: false }
+          return $.set(next).run(syncUrl(next))
         }
       }
       return $

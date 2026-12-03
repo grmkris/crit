@@ -30,6 +30,7 @@ import {
   closePanel,
   closePopover,
   commentOnSelection,
+  focusAnchor,
   openPanel,
   openPopover,
   placeOpenPopover,
@@ -80,6 +81,22 @@ const openMark = (state: State, target: EventTarget | null): boolean => {
   return true
 }
 
+const parseParentMessage = (data: unknown): { readonly type: string; readonly anchor?: string } | null => {
+  if (typeof data !== 'object' || data === null || !('type' in data) || typeof data.type !== 'string') return null
+  const anchor = 'anchor' in data && typeof data.anchor === 'string' ? data.anchor : undefined
+  return anchor === undefined ? { type: data.type } : { type: data.type, anchor }
+}
+
+const listenParent = (state: State): void => {
+  window.addEventListener('message', (event) => {
+    if (event.origin !== location.origin) return
+    const msg = parseParentMessage(event.data)
+    if (msg === null) return
+    if (msg.type === 'crit:refresh-comments') refresh(state)
+    else if (msg.type === 'crit:focus-anchor' && msg.anchor !== undefined) focusAnchor(state, msg.anchor)
+  })
+}
+
 const listenGlobally = (state: State): void => {
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return
@@ -105,16 +122,19 @@ const listenGlobally = (state: State): void => {
   // Keep the selection alive while pressing the button.
   state.selectButton.addEventListener('pointerdown', (event) => event.preventDefault())
   state.selectButton.addEventListener('click', () => commentOnSelection(state))
-  state.fab.addEventListener('click', () => (state.panel ? closePanel(state) : openPanel(state)))
+  if (state.embedded) listenParent(state)
+  else state.fab.addEventListener('click', () => (state.panel ? closePanel(state) : openPanel(state)))
 }
 
 const start = (): void => {
   const place = placeOf(location.pathname)
   if (place === undefined) return
+  const embedded = window.self !== window.top && window.name === 'crit-viewer-frame'
   document.head.appendChild(el('style', { textContent: css }))
   const anchors = collectAnchors(selector)
   const state: State = {
     place,
+    embedded,
     selector,
     anchors,
     owners: ownersOf(anchors),
@@ -132,7 +152,7 @@ const start = (): void => {
     popoverAt: null,
     showResolved: false,
   }
-  document.body.appendChild(state.fab)
+  if (!embedded) document.body.appendChild(state.fab)
   document.body.appendChild(state.selectButton)
   document.head.appendChild(state.glow)
   attachButtons(state)

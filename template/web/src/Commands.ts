@@ -4,6 +4,7 @@ import { Command } from 'effect/ui'
 import { Visibility } from '../../src/Model.ts'
 import { ApiClient } from './ApiClient.ts'
 import { AppMessage } from './AppModel.ts'
+import { formatUrlState, UrlState } from './UrlState.ts'
 
 const errMsg = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause))
 
@@ -53,10 +54,28 @@ export const LoadComments = Command.make('LoadComments', { args: { slug: Schema.
 
 export const AddCommentCmd = Command.make(
   'AddCommentCmd',
-  { args: { slug: Schema.String, body: Schema.String, parentId: Schema.NullOr(Schema.String) } },
-  ({ slug, body, parentId }) =>
+  {
+    args: {
+      slug: Schema.String,
+      body: Schema.String,
+      parentId: Schema.NullOr(Schema.String),
+      anchor: Schema.String,
+      anchorText: Schema.String,
+    },
+  },
+  (args) =>
     runApi(
-      () => ApiClient.addComment(slug, body, parentId),
+      () => ApiClient.addComment(args),
+      () => AppMessage.AddedComment({ slug: args.slug }),
+    ),
+)
+
+export const DeleteCommentCmd = Command.make(
+  'DeleteCommentCmd',
+  { args: { slug: Schema.String, commentId: Schema.String } },
+  ({ slug, commentId }) =>
+    runApi(
+      () => ApiClient.deleteComment(slug, commentId),
       () => AppMessage.AddedComment({ slug }),
     ),
 )
@@ -202,13 +221,38 @@ export const CopyTextCmd = Command.make(
     ),
 )
 
-export const SyncUrlCmd = Command.make('SyncUrlCmd', { args: { slug: Schema.NullOr(Schema.String) } }, ({ slug }) =>
-  Effect.sync(() => {
-    if (typeof window === 'undefined') return AppMessage.ClearedFeedback()
-    const next = slug === null ? '/' : `/?post=${encodeURIComponent(slug)}`
-    if (`${window.location.pathname}${window.location.search}` !== next) {
-      window.history.pushState(null, '', next)
-    }
-    return AppMessage.ClearedFeedback()
-  }),
+export const SyncUrlCmd = Command.make(
+  'SyncUrlCmd',
+  { args: { state: UrlState, replace: Schema.Boolean } },
+  ({ state, replace }) =>
+    Effect.sync(() => {
+      if (typeof window === 'undefined') return AppMessage.ClearedFeedback()
+      const next = formatUrlState(state)
+      if (`${window.location.pathname}${window.location.search}` !== next) {
+        if (replace) window.history.replaceState(null, '', next)
+        else window.history.pushState(null, '', next)
+      }
+      return AppMessage.ClearedFeedback()
+    }),
+)
+
+/** Sends refresh or anchor-scroll instructions into the same-origin Viewer Shell iframe. */
+export const NotifyFrameCmd = Command.make(
+  'NotifyFrameCmd',
+  {
+    args: {
+      action: Schema.Literals(['refresh', 'focus']),
+      anchor: Schema.NullOr(Schema.String),
+    },
+  },
+  ({ action, anchor }) =>
+    Effect.sync(() => {
+      if (typeof document === 'undefined' || typeof window === 'undefined') return AppMessage.ClearedFeedback()
+      const frame = document.getElementById('crit-viewer-frame')
+      if (frame instanceof HTMLIFrameElement && frame.contentWindow !== null) {
+        const message = action === 'refresh' ? { type: 'crit:refresh-comments' } : { type: 'crit:focus-anchor', anchor }
+        frame.contentWindow.postMessage(message, window.location.origin)
+      }
+      return AppMessage.ClearedFeedback()
+    }),
 )

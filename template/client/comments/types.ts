@@ -43,6 +43,8 @@ export interface Selected {
 
 export interface State {
   readonly place: Place
+  /** True when loaded inside crit's Viewer Shell iframe, which owns the drawer and composer. */
+  readonly embedded: boolean
   /** Which elements take comments: the script tag's `data-crit-selector`, or the default. */
   readonly selector: string
   readonly anchors: Map<string, Anchor>

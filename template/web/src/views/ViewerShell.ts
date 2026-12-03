@@ -83,9 +83,24 @@ const groupComments = (comments: ReadonlyArray<CommentView>): ReadonlyArray<Thre
   return roots.map((root) => ({ root, replies: byParent.get(root.id) ?? [] }))
 }
 
-const renderThreadCard = (h: Html.H<AppMessage>, slug: string, thread: ThreadGroup, replying: boolean) => {
+const renderDeleteAction = (
+  h: Html.H<AppMessage>,
+  slug: string,
+  comment: CommentView,
+  confirmDeleteId: string | null,
+) =>
+  comment.mine &&
+  Button(h, {
+    variant: confirmDeleteId === comment.id ? 'destructive' : 'ghost',
+    size: 'xs',
+    onPress: AppMessage.ClickedDeleteComment({ slug, commentId: comment.id }),
+  }).children(confirmDeleteId === comment.id ? 'Really delete?' : 'Delete')
+
+const renderThreadCard = (h: Html.H<AppMessage>, slug: string, thread: ThreadGroup, model: AppModel) => {
   const { root, replies } = thread
   const resolved = root.status === 'resolved'
+  const replying = model.replyToId === root.id
+  const canJump = root.anchor !== 'post' && root.anchorText !== ''
   return h.div
     .class(`rounded-xl border border-border p-3 text-xs ${resolved ? 'bg-muted/20 opacity-75' : 'bg-card'}`)
     .children(
@@ -109,10 +124,14 @@ const renderThreadCard = (h: Html.H<AppMessage>, slug: string, thread: ThreadGro
           }),
         }).children(resolved ? 'Reopen' : 'Resolve'),
       ),
-      root.anchorText !== '' &&
-        h.p
-          .class('mt-1.5 border-l-2 border-border pl-2 text-[11px] italic text-muted-foreground line-clamp-2')
-          .children(root.anchorText),
+      canJump &&
+        h.button
+          .attr('type', 'button')
+          .class(
+            'mt-1.5 block w-full text-left border-l-2 border-sky-500/50 pl-2 text-[11px] italic text-muted-foreground hover:text-foreground hover:border-sky-500 line-clamp-2 cursor-pointer transition-colors',
+          )
+          .on('click', () => AppMessage.ClickedFocusAnchor({ anchor: root.anchor }))
+          .children(`↗ ${root.anchorText}`),
       h.p.class('mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-foreground').children(root.body),
       replies.length > 0 &&
         h.div
@@ -123,23 +142,31 @@ const renderThreadCard = (h: Html.H<AppMessage>, slug: string, thread: ThreadGro
                 .class('flex flex-col gap-0.5')
                 .children(
                   h.div
-                    .class('flex items-center gap-1.5')
+                    .class('flex items-center justify-between gap-1.5')
                     .children(
-                      h.span.class('font-semibold text-foreground').children(reply.author),
-                      reply.authorKind === 'agent' &&
-                        Badge(h, { variant: 'accent', class: 'h-4 px-1 text-[10px]' }).children('agent'),
-                      h.span.class('text-muted-foreground').children(relativeTime(reply.createdAt)),
+                      h.div
+                        .class('flex items-center gap-1.5 min-w-0')
+                        .children(
+                          h.span.class('font-semibold text-foreground truncate').children(reply.author),
+                          reply.authorKind === 'agent' &&
+                            Badge(h, { variant: 'accent', class: 'h-4 px-1 text-[10px]' }).children('agent'),
+                          h.span.class('text-muted-foreground').children(relativeTime(reply.createdAt)),
+                        ),
+                      renderDeleteAction(h, slug, reply, model.confirmDeleteCommentId),
                     ),
                   h.p.class('whitespace-pre-wrap text-xs text-foreground/85').children(reply.body),
                 ),
             ),
           ),
-      h.div.class('mt-2 flex items-center justify-between').children(
-        Button(h, {
-          variant: replying ? 'secondary' : 'ghost',
-          size: 'xs',
-          onPress: AppMessage.SelectedReplyTo({ id: replying ? null : root.id }),
-        }).children(replying ? 'Replying…' : 'Reply'),
+      h.div.class('mt-2 flex items-center justify-between gap-2').children(
+        h.div.class('flex items-center gap-1').children(
+          Button(h, {
+            variant: replying ? 'secondary' : 'ghost',
+            size: 'xs',
+            onPress: AppMessage.SelectedReplyTo({ id: replying ? null : root.id }),
+          }).children(replying ? 'Replying…' : 'Reply'),
+          renderDeleteAction(h, slug, root, model.confirmDeleteCommentId),
+        ),
         resolved &&
           root.statusBy !== null &&
           h.span.class('text-[11px] text-muted-foreground').children(`Resolved by ${root.statusBy}`),
@@ -147,31 +174,74 @@ const renderThreadCard = (h: Html.H<AppMessage>, slug: string, thread: ThreadGro
     )
 }
 
+const renderAnchorFilterBar = (h: Html.H<AppMessage>, model: AppModel, totalThreads: number) =>
+  model.selectedAnchor !== null &&
+  h.div
+    .class('flex items-center justify-between gap-2 border-b border-border bg-sky-500/8 px-3.5 py-2 text-xs')
+    .children(
+      h.button
+        .attr('type', 'button')
+        .class('min-w-0 flex-1 truncate text-left text-sky-700 dark:text-sky-300 hover:underline cursor-pointer')
+        .on('click', () => AppMessage.ClickedFocusAnchor({ anchor: model.selectedAnchor?.anchor ?? '' }))
+        .children(`Pinned: “${model.selectedAnchor.anchorText.slice(0, 80)}”`),
+      Button(h, { variant: 'ghost', size: 'xs', onPress: AppMessage.ClearedSelectedAnchor() }).children(
+        totalThreads > 0 ? `All (${totalThreads})` : 'Clear',
+      ),
+    )
+
+const renderThreadsBody = (
+  h: Html.H<AppMessage>,
+  slug: string,
+  threads: ReadonlyArray<ThreadGroup>,
+  model: AppModel,
+) => {
+  const openThreads = threads.filter((t) => t.root.status === 'open')
+  const resolvedThreads = threads.filter((t) => t.root.status !== 'open')
+  if (threads.length === 0) {
+    const emptyText =
+      model.selectedAnchor !== null
+        ? 'No comments on this section yet. Write one below.'
+        : 'No comments yet. Write one below, or click any heading, quote, or diagram node inside the page.'
+    return h.p.class('py-8 text-center text-xs text-muted-foreground').children(emptyText)
+  }
+  return h.div.class('flex flex-col gap-2.5').children(
+    ...openThreads.map((thread) => renderThreadCard(h, slug, thread, model)),
+    resolvedThreads.length > 0 &&
+      Button(h, {
+        variant: 'ghost',
+        size: 'xs',
+        class: 'self-start text-muted-foreground',
+        onPress: AppMessage.ToggledShowResolvedComments(),
+      }).children(
+        model.showResolvedComments
+          ? `Hide ${resolvedThreads.length} resolved`
+          : `Show ${resolvedThreads.length} resolved`,
+      ),
+    ...(model.showResolvedComments ? resolvedThreads.map((thread) => renderThreadCard(h, slug, thread, model)) : []),
+  )
+}
+
 const renderCommentsDrawer = (h: Html.H<AppMessage>, slug: string, model: AppModel) => {
   if (!model.commentsOpen) return false
-  const threads = groupComments(model.activeComments)
+  const allThreads = groupComments(model.activeComments)
+  const visible =
+    model.selectedAnchor === null
+      ? allThreads
+      : allThreads.filter((t) => t.root.anchor === model.selectedAnchor?.anchor)
+  const openTotal = allThreads.filter((t) => t.root.status === 'open').length
   return h.aside
     .class('flex w-full shrink-0 flex-col border-t border-border bg-background md:w-96 md:border-t-0 md:border-l')
     .children(
       h.div
         .class('flex items-center justify-between border-b border-border px-3.5 py-2.5')
         .children(
-          h.span.class('text-sm font-semibold').children(`Comments (${threads.length})`),
+          h.span.class('text-sm font-semibold').children(`Comments (${openTotal} open / ${allThreads.length})`),
           Button(h, { variant: 'ghost', size: 'icon-xs', onPress: AppMessage.ToggledCommentsDrawer() }).children('✕'),
         ),
+      renderAnchorFilterBar(h, model, allThreads.length),
       h.div
         .class('flex-1 overflow-y-auto p-3 flex flex-col gap-2.5')
-        .children(
-          threads.length === 0
-            ? h.p
-                .class('py-8 text-center text-xs text-muted-foreground')
-                .children('No comments yet. Comment here or click any block inside the page.')
-            : h.div
-                .class('flex flex-col gap-2.5')
-                .children(
-                  ...threads.map((thread) => renderThreadCard(h, slug, thread, model.replyToId === thread.root.id)),
-                ),
-        ),
+        .children(renderThreadsBody(h, slug, visible, model)),
       h.div.class('border-t border-border p-3 flex flex-col gap-2 bg-card/50').children(
         model.replyToId !== null &&
           h.div
@@ -182,10 +252,24 @@ const renderCommentsDrawer = (h: Html.H<AppMessage>, slug: string, model: AppMod
                 'Cancel reply',
               ),
             ),
+        model.replyToId === null &&
+          model.selectedAnchor !== null &&
+          h.div
+            .class('flex items-center justify-between gap-2 text-[11px] text-muted-foreground')
+            .children(
+              h.span.class('truncate').children(`Commenting on: “${model.selectedAnchor.anchorText.slice(0, 60)}”`),
+              Button(h, { variant: 'ghost', size: 'xs', onPress: AppMessage.ClearedSelectedAnchor() }).children('✕'),
+            ),
         TextArea(h, {
+          id: 'crit-comment-input',
           value: model.commentDraft,
           rows: 3,
-          placeholder: model.replyToId === null ? 'Add a comment or @mention an agent…' : 'Write a reply…',
+          placeholder:
+            model.replyToId !== null
+              ? 'Write a reply… (⌘/Ctrl+Enter)'
+              : model.selectedAnchor !== null
+                ? 'Comment on this section… (⌘/Ctrl+Enter)'
+                : 'Add a page comment or @mention an agent… (⌘/Ctrl+Enter)',
           onInput: (value) => AppMessage.ChangedCommentDraft({ value }),
         }),
         h.div.class('flex justify-end').children(
@@ -272,6 +356,8 @@ export const renderViewerShell = (h: Html.H<AppMessage>, slug: string, model: Ap
     renderViewerChainBar(h, item),
     h.div.class('flex min-h-0 flex-1 flex-col md:flex-row').children(
       h.iframe
+        .attr('id', 'crit-viewer-frame')
+        .attr('name', 'crit-viewer-frame')
         .attr('src', `/${encodeURIComponent(slug)}/`)
         .attr('title', title)
         .class('h-full w-full flex-1 border-0 bg-background'),

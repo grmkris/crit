@@ -50,6 +50,7 @@ export const commentOnSelection = (state: State): void => {
   // Measure again: the page may have scrolled since the selection was made (rects are viewport-relative).
   const live = getSelection()
   openPopover(state, id, live && live.rangeCount > 0 ? live.getRangeAt(0).getBoundingClientRect() : selected.rect)
+  if (state.embedded) live?.removeAllRanges()
 }
 
 // ---------- rendering ----------
@@ -294,8 +295,33 @@ function openAt(state: State, id: string, at: Box): void {
     window.scrollBy({ top: hidden + 12, behavior: 'smooth' })
 }
 
-/** Opens the threads on one anchor beside `rect`, which is where that anchor is on screen now. */
+/** Scrolls to and briefly highlights an anchored block, quote, or diagram inside the page. */
+export const focusAnchor = (state: State, anchorId: string): void => {
+  const marked = document.querySelector(`.cm-mark[data-anchor="${CSS.escape(anchorId)}"]`)
+  const hostId = anchorId.split('/q/')[0]?.split('/n/')[0] ?? anchorId
+  const target =
+    marked instanceof HTMLElement
+      ? marked
+      : (state.anchors.get(anchorId)?.node ?? state.anchors.get(hostId)?.node ?? null)
+  if (target === null) return
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  target.classList.remove('cm-flash')
+  void target.offsetWidth
+  target.classList.add('cm-flash')
+}
+
+/** Opens the threads on one anchor beside `rect`, or delegates to the Viewer Shell drawer when embedded. */
 export function openPopover(state: State, id: string, rect: DOMRect): void {
+  if (state.embedded) {
+    const anchor = state.anchors.get(id)
+    if (!anchor) return
+    const slug = state.place.page.split('/')[0] ?? state.place.page
+    window.parent.postMessage(
+      { type: 'crit:select-anchor', slug, anchor: id, anchorText: anchor.text },
+      location.origin,
+    )
+    return
+  }
   openAt(state, id, {
     top: rect.top + window.scrollY,
     left: rect.left + window.scrollX,

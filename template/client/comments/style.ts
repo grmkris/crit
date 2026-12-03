@@ -62,4 +62,9 @@ export const css = `
   .cm-toast { position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); z-index: 70; padding: 8px 14px; border-radius: 8px;
     background: var(--ink, #111); color: var(--bg, #fff); font: 13px system-ui, sans-serif; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
   .cm-quote { color: var(--muted, #666); font-size: 12px; border-left: 3px solid var(--line, #ddd); padding-left: 8px; margin: 12px 0 2px; }
+  @keyframes cm-flash-ring {
+    0% { box-shadow: 0 0 0 3px var(--accent, #2f6bff); background: color-mix(in srgb, var(--accent, #2f6bff) 18%, transparent); }
+    100% { box-shadow: 0 0 0 0 transparent; }
+  }
+  .cm-flash { animation: cm-flash-ring 1.4s ease-out; border-radius: 6px; }
 `
