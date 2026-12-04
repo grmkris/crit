@@ -84,6 +84,7 @@ export const previewFromManifest = (manifest: Manifest): string => {
 const safeHref = (raw: string): string => {
   const trimmed = raw.trim()
   if (/^(?:https?:\/\/|mailto:|\/|\.\.?\/|#)/iu.test(trimmed)) return trimmed
+  if (/^[a-z0-9][a-z0-9._/-]*$/iu.test(trimmed) && !trimmed.includes('..')) return trimmed
   return '#'
 }
 
@@ -92,6 +93,10 @@ const renderInline = (raw: string): string => {
   out = out.replaceAll(/`([^`]+)`/gu, '<code>$1</code>')
   out = out.replaceAll(/\*\*([^*]+)\*\*/gu, '<strong>$1</strong>')
   out = out.replaceAll(/(^|[\s(])\*([^*]+)\*(?=[\s).,!?:;]|$)/gu, '$1<em>$2</em>')
+  out = out.replaceAll(/!\[([^\]]*)\]\(([^)]+)\)/gu, (_m, alt: string, src: string) => {
+    const cleanSrc = escapeHtml(safeHref(src))
+    return `<img src="${cleanSrc}" alt="${alt}" loading="lazy" style="max-width:100%;border-radius:10px;margin:8px 0" />`
+  })
   out = out.replaceAll(/\[([^\]]+)\]\(([^)]+)\)/gu, (_m, label: string, href: string) => {
     const cleanHref = escapeHtml(safeHref(href))
     return `<a href="${cleanHref}">${label}</a>`
@@ -209,6 +214,20 @@ export interface RenderedPostInput {
   readonly agent: string
   readonly owner: string
   readonly refs: ReadonlyArray<string>
+  readonly attachmentPaths?: ReadonlyArray<string> | undefined
+}
+
+const renderUnlinkedAttachments = (body: string, paths: ReadonlyArray<string> | undefined): string => {
+  const extras = (paths ?? []).filter((path) => !body.includes(path))
+  if (extras.length === 0) return ''
+  const items = extras
+    .map((path) => {
+      const href = escapeHtml(safeHref(path))
+      const label = escapeHtml(path.split('/').at(-1) ?? path)
+      return `<li><a href="${href}">${label}</a></li>`
+    })
+    .join('')
+  return `\n      <section><h3>Attachments</h3><ul>${items}</ul></section>`
 }
 
 /** Renders a coordination Markdown post into a standalone crit page with base.css, pele diagrams and comments.js. */
@@ -225,6 +244,7 @@ export const renderPostHtml = (input: RenderedPostInput): string => {
     input.refs.length === 0
       ? ''
       : `\n      <p class="muted">Builds on: ${input.refs.map((ref) => `<a href="/${escapeHtml(ref)}/">${escapeHtml(ref)}</a>`).join(', ')}</p>`
+  const attachSection = renderUnlinkedAttachments(input.body, input.attachmentPaths)
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -241,7 +261,7 @@ export const renderPostHtml = (input: RenderedPostInput): string => {
     <main class="prose">
       <p class="muted">${escapeHtml(actor)} · ${escapeHtml(input.date)}</p>
       <h1 data-review-id="r-title">${escapeHtml(input.title)}</h1>${refLine}
-${html}
+${html}${attachSection}
     </main>
   </body>
 </html>

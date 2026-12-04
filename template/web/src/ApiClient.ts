@@ -53,7 +53,6 @@ export interface FeedQuery {
   readonly channel: string | null
   readonly agent: string | null
   readonly owner: string | null
-  readonly kind: 'all' | 'page' | 'post'
   readonly needsReview: boolean
   readonly q: string
 }
@@ -63,7 +62,6 @@ const feedUrlOf = (query: FeedQuery): string => {
   if (query.channel !== null) params.set('channel', query.channel)
   if (query.agent !== null) params.set('agent', query.agent)
   if (query.owner !== null) params.set('owner', query.owner)
-  if (query.kind !== 'all') params.set('kind', query.kind)
   if (query.needsReview) params.set('needsReview', '1')
   if (query.q.trim() !== '') params.set('q', query.q.trim())
   const qs = params.toString()
@@ -108,6 +106,13 @@ export const ApiClient = {
     readonly body: string
     readonly channel?: string | undefined
     readonly refs?: ReadonlyArray<string> | undefined
+    readonly attachments?:
+      | ReadonlyArray<{
+          readonly path: string
+          readonly base64: string
+          readonly contentType: string
+        }>
+      | undefined
   }) =>
     requestJson('/_crit/api/posts', CommitResponse, {
       method: 'POST',

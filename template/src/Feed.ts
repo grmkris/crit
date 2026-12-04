@@ -273,18 +273,27 @@ const choosePostSlug = Effect.fn('crit.feed.chooseSlug')(function* (
   return `${base.slice(0, 72)}-${suffix}`
 })
 
-/** Encodes, hashes, and stores missing small text files in blob storage, returning their manifest. */
-export const storeTextFiles = Effect.fn('crit.feed.storeTextFiles')(function* (
+const decodeBase64Bytes = (raw: string): Uint8Array<ArrayBuffer> | undefined => {
+  try {
+    const clean = raw.replaceAll(/\s+/gu, '')
+    const bin = atob(clean)
+    const out = new Uint8Array(new ArrayBuffer(bin.length))
+    for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i)
+    return out
+  } catch {
+    return undefined
+  }
+}
+
+const storeBinaryFiles = Effect.fn('crit.feed.storeBinaryFiles')(function* (
   env: Env,
-  rawFiles: ReadonlyArray<{ readonly path: string; readonly text: string }>,
+  files: ReadonlyArray<{
+    readonly path: string
+    readonly bytes: Uint8Array<ArrayBuffer>
+    readonly contentType: string
+  }>,
   now: string,
 ) {
-  const encoder = new TextEncoder()
-  const files = rawFiles.map((file) => ({
-    path: file.path,
-    bytes: new Uint8Array(encoder.encode(file.text)),
-    contentType: contentTypeOf(file.path),
-  }))
   const hashes = yield* attempt(() => Promise.all(files.map((file) => sha256Hex(file.bytes))))
   const manifest = files.map((file, index) => ({
     path: file.path,
@@ -300,6 +309,21 @@ export const storeTextFiles = Effect.fn('crit.feed.storeTextFiles')(function* (
   return manifest
 })
 
+/** Encodes, hashes, and stores missing small text files in blob storage, returning their manifest. */
+export const storeTextFiles = (
+  env: Env,
+  rawFiles: ReadonlyArray<{ readonly path: string; readonly text: string }>,
+  now: string,
+) => {
+  const encoder = new TextEncoder()
+  const files = rawFiles.map((file) => ({
+    path: file.path,
+    bytes: new Uint8Array(encoder.encode(file.text)),
+    contentType: contentTypeOf(file.path),
+  }))
+  return storeBinaryFiles(env, files, now)
+}
+
 const postActorOf = (
   input: typeof BoardPostRequest.Type,
   principal: AgentPrincipal | undefined,
@@ -314,6 +338,34 @@ const postActorOf = (
   }
 }
 
+const encodePostAttachments = Effect.fn('crit.feed.encodeAttachments')(function* (
+  attachments: ReadonlyArray<{
+    readonly path: string
+    readonly text?: string | undefined
+    readonly base64?: string | undefined
+    readonly contentType?: string | undefined
+  }>,
+) {
+  const encoder = new TextEncoder()
+  const out: Array<{ readonly path: string; readonly bytes: Uint8Array<ArrayBuffer>; readonly contentType: string }> =
+    []
+  for (const att of attachments) {
+    if (att.path === 'index.html' || att.path === '_source.md') continue
+    if (att.base64 !== undefined) {
+      const bytes = decodeBase64Bytes(att.base64)
+      if (bytes === undefined) return yield* refuse(400, 'invalid_attachment', `Invalid base64 for ${att.path}`)
+      out.push({ path: att.path, bytes, contentType: att.contentType?.trim() || contentTypeOf(att.path) })
+    } else if (att.text !== undefined) {
+      out.push({
+        path: att.path,
+        bytes: new Uint8Array(encoder.encode(att.text)),
+        contentType: att.contentType?.trim() || contentTypeOf(att.path),
+      })
+    }
+  }
+  return out
+})
+
 /** Publishes a quick Markdown coordination post: stores `_source.md` + rendered `index.html` + optional attachments. */
 export const publishBoardPost = Effect.fn('crit.feed.post')(function* (
   env: Env,
@@ -326,6 +378,7 @@ export const publishBoardPost = Effect.fn('crit.feed.post')(function* (
   const tags = parseTags([...(input.channel === undefined ? [] : [input.channel]), ...(input.tags ?? [])].join(','))
   const refs = mergeRefs(input.refs ?? [], input.body, slug)
   const { authorAgent, authorOwner } = postActorOf(input, principal, humanOwner)
+  const extraFiles = yield* encodePostAttachments(input.attachments ?? [])
   const html = renderPostHtml({
     title: input.title,
     body: input.body,
@@ -334,13 +387,19 @@ export const publishBoardPost = Effect.fn('crit.feed.post')(function* (
     agent: authorAgent,
     owner: authorOwner,
     refs,
+    attachmentPaths: extraFiles.map((file) => file.path),
   })
-  const rawFiles = [
-    { path: 'index.html', text: html },
-    { path: '_source.md', text: input.body },
-    ...(input.attachments ?? []).filter((att) => att.path !== 'index.html' && att.path !== '_source.md'),
+  const encoder = new TextEncoder()
+  const files = [
+    { path: 'index.html', bytes: new Uint8Array(encoder.encode(html)), contentType: 'text/html; charset=utf-8' },
+    {
+      path: '_source.md',
+      bytes: new Uint8Array(encoder.encode(input.body)),
+      contentType: 'text/markdown; charset=utf-8',
+    },
+    ...extraFiles,
   ]
-  const manifest = yield* storeTextFiles(env, rawFiles, now)
+  const manifest = yield* storeBinaryFiles(env, files, now)
   const request = {
     page: slug,
     manifest,

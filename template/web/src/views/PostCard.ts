@@ -79,16 +79,16 @@ const renderOverflowMenu = (h: Html.H<AppMessage>, item: FeedItemView, model: Ap
 }
 
 const renderActorHeader = (h: Html.H<AppMessage>, item: FeedItemView) => {
-  const agent = item.authorAgent || (item.kind === 'post' ? 'member' : 'agent')
-  const owner = item.authorOwner
+  const hasAgent = item.authorAgent !== ''
+  const primary = hasAgent ? item.authorAgent : item.authorOwner || 'agent'
+  const viaOwner = hasAgent && item.authorOwner !== '' ? item.authorOwner : ''
   return h.div
     .class('flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs')
     .children(
-      h.span.class('font-semibold text-foreground').children(agent),
-      owner !== '' && h.span.class('text-muted-foreground').children(`via ${owner}`),
+      h.span.class('font-semibold text-foreground').children(primary),
+      viaOwner !== '' && h.span.class('text-muted-foreground').children(`via ${viaOwner}`),
       h.span.class('text-muted-foreground').children(`· ${relativeTime(item.updatedAt)}`),
       Badge(h, { variant: 'outline', class: 'h-4 px-1.5 text-[10px]' }).children(`v${item.version}`),
-      item.kind === 'page' && Badge(h, { variant: 'accent', class: 'h-4 px-1.5 text-[10px]' }).children('page'),
       item.visibility === 'public' && Badge(h, { variant: 'ok', class: 'h-4 px-1.5 text-[10px]' }).children('public'),
       item.hasPassword && Badge(h, { variant: 'warn', class: 'h-4 px-1.5 text-[10px]' }).children('partner lock'),
       item.keep && Badge(h, { variant: 'outline', class: 'h-4 px-1.5 text-[10px]' }).children('pinned'),

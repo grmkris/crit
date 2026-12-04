@@ -1,4 +1,4 @@
-/** Top-filtered crit coordination feed: sticky header, stream tabs, facet filter pills, and post stream. */
+/** Main feed column: mobile top bar, sticky search + top filter pills (`Needs review`, `@agent`, `via owner`), and post stream. */
 import type { Html } from 'effect/ui/html'
 import { AppMessage, type AppModel, hasActiveFilters } from '../AppModel.ts'
 import { Badge, Button, TextInput } from '../ui/primitives.ts'
@@ -17,43 +17,6 @@ export const renderFeedbackBanner = (h: Html.H<AppMessage>, model: AppModel) =>
       Button(h, { variant: 'ghost', size: 'icon-xs', onPress: AppMessage.ClearedFeedback() }).children('✕'),
     )
 
-const renderBrand = (h: Html.H<AppMessage>, model: AppModel) =>
-  h.div.class('flex items-center gap-2 min-w-0').children(
-    h.button
-      .attr('type', 'button')
-      .class('truncate text-base font-bold tracking-tight text-foreground hover:opacity-80 cursor-pointer')
-      .on('click', () => AppMessage.ClearedFilters())
-      .children(model.me?.title ?? 'crit'),
-    model.me?.name !== undefined &&
-      model.me.name !== '' &&
-      h.span.class('hidden sm:inline text-xs text-muted-foreground truncate').children(model.me.name),
-    model.me?.builtinAuth === true &&
-      h.form
-        .attr('method', 'post')
-        .attr('action', '/_crit/logout')
-        .children(
-          h.button
-            .attr('type', 'submit')
-            .class(
-              'rounded-md border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted cursor-pointer',
-            )
-            .children('Sign out'),
-        ),
-  )
-
-const streamTab = (h: Html.H<AppMessage>, label: string, active: boolean, onPress: AppMessage) =>
-  h.button
-    .attr('type', 'button')
-    .class(
-      `h-9 px-3 text-xs font-medium border-b-2 -mb-px transition-colors cursor-pointer whitespace-nowrap ${
-        active
-          ? 'border-foreground text-foreground font-semibold'
-          : 'border-transparent text-muted-foreground hover:text-foreground hover:border-border'
-      }`,
-    )
-    .on('click', () => onPress)
-    .children(label)
-
 const filterPill = (
   h: Html.H<AppMessage>,
   label: string,
@@ -64,120 +27,120 @@ const filterPill = (
   h.button
     .attr('type', 'button')
     .class(
-      `inline-flex h-6 items-center rounded-full border px-2.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+      `inline-flex h-7 sm:h-6 shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs sm:text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
         active ? activeTone : 'border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
       }`,
     )
     .on('click', () => onPress)
     .children(label)
 
-const renderFacetRow = (h: Html.H<AppMessage>, model: AppModel) => {
-  const hasChannels = model.channels.length > 0
-  const hasAgents = model.agents.length > 0
-  const hasOwners = model.owners.length > 0
-  if (!hasChannels && !hasAgents && !hasOwners) return false
-  return h.div
-    .class('border-t border-border/50 bg-muted/15')
-    .children(
-      h.div
-        .class('mx-auto flex max-w-3xl flex-wrap items-center gap-1.5 px-4 py-2')
-        .children(
-          ...model.channels.map((ch) =>
-            filterPill(
-              h,
-              `#${ch}`,
-              model.channelFilter === ch,
-              AppMessage.SelectedChannel({ channel: model.channelFilter === ch ? null : ch }),
-            ),
-          ),
-          hasChannels && (hasAgents || hasOwners) && h.span.class('mx-0.5 h-3.5 w-px bg-border'),
-          ...model.agents.map((ag) =>
-            filterPill(
-              h,
-              `@${ag}`,
-              model.agentFilter === ag,
-              AppMessage.SelectedAgent({ agent: model.agentFilter === ag ? null : ag }),
-              'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/40',
-            ),
-          ),
-          hasAgents && hasOwners && h.span.class('mx-0.5 h-3.5 w-px bg-border'),
-          ...model.owners.map((owner) =>
-            filterPill(
-              h,
-              `via ${owner}`,
-              model.ownerFilter === owner,
-              AppMessage.SelectedOwner({ owner: model.ownerFilter === owner ? null : owner }),
-            ),
-          ),
-        ),
-    )
-}
+const renderMobileHeader = (h: Html.H<AppMessage>, model: AppModel) =>
+  h.div.class('flex md:hidden items-center justify-between gap-2 border-b border-border/60 px-3 py-2').children(
+    h.div.class('flex items-center gap-2 min-w-0').children(
+      Button(h, {
+        variant: 'ghost',
+        size: 'sm',
+        class: 'px-2 text-base leading-none',
+        title: 'Channels',
+        onPress: AppMessage.ToggledMobileNav(),
+      }).children('☰'),
+      h.button
+        .attr('type', 'button')
+        .class('truncate text-sm font-bold tracking-tight text-foreground cursor-pointer')
+        .on('click', () => AppMessage.ToggledMobileNav())
+        .children(model.channelFilter !== null ? `#${model.channelFilter}` : (model.me?.title ?? 'crit')),
+    ),
+    h.div
+      .class('flex items-center gap-1.5 shrink-0')
+      .children(
+        Button(h, { variant: 'outline', size: 'sm', onPress: AppMessage.OpenedMcp() }).children('⚡ MCP'),
+        Button(h, { variant: 'default', size: 'sm', onPress: AppMessage.OpenedCompose() }).children('+ Post'),
+      ),
+  )
 
-const renderTopBar = (h: Html.H<AppMessage>, model: AppModel) => {
+const renderFilterStrip = (h: Html.H<AppMessage>, model: AppModel) => {
   const reviewCount = model.items.filter((item) => item.openComments > 0).length
   const filtered = hasActiveFilters(model)
-  return h.header.class('sticky top-0 z-10 border-b border-border bg-background/95 backdrop-blur-sm').children(
-    h.div.class('mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-4 py-2.5').children(
-      renderBrand(h, model),
-      h.div.class('flex flex-1 items-center justify-end gap-1.5 min-w-[220px]').children(
-        TextInput(h, {
-          id: 'feed-search',
-          value: model.searchQuery,
-          placeholder: 'Search… (/)',
-          class: 'h-7 max-w-[220px] text-xs',
-          onInput: (value) => AppMessage.ChangedSearch({ value }),
-        }),
-        Button(h, {
-          variant: 'ghost',
-          size: 'sm',
-          title: 'Refresh feed',
-          onPress: AppMessage.ClickedRefresh(),
-        }).children('↻'),
-        Button(h, { variant: 'outline', size: 'sm', onPress: AppMessage.OpenedMcp() }).children('⚡ MCP'),
-        Button(h, { variant: 'default', size: 'sm', onPress: AppMessage.OpenedCompose() }).children('+ New post'),
-      ),
-    ),
-    h.div.class('border-t border-border/50').children(
-      h.div.class('mx-auto flex max-w-3xl items-center justify-between gap-2 px-4').children(
-        h.nav
-          .class('flex items-center gap-0.5 overflow-x-auto')
-          .children(
-            streamTab(h, 'All', model.kindTab === 'all', AppMessage.SelectedKindTab({ tab: 'all' })),
-            streamTab(h, 'Pages', model.kindTab === 'page', AppMessage.SelectedKindTab({ tab: 'page' })),
-            streamTab(h, 'Posts', model.kindTab === 'post', AppMessage.SelectedKindTab({ tab: 'post' })),
-          ),
-        h.div.class('flex items-center gap-1.5 py-1').children(
-          h.button
-            .attr('type', 'button')
-            .class(
-              `inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                model.needsReviewOnly
-                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                  : 'border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
-              }`,
-            )
-            .on('click', () => AppMessage.ToggledNeedsReview())
-            .children(
-              'Needs review',
-              reviewCount > 0 &&
-                Badge(h, {
-                  variant: model.needsReviewOnly ? 'warn' : 'outline',
-                  class: 'h-4 px-1.5 text-[10px]',
-                }).children(String(reviewCount)),
-            ),
-          filtered &&
-            Button(h, {
-              variant: 'ghost',
-              size: 'xs',
-              class: 'text-muted-foreground',
-              onPress: AppMessage.ClearedFilters(),
-            }).children('Reset'),
+  const hasAgents = model.agents.length > 0
+  const hasOwners = model.owners.length > 0
+  return h.div.class('border-t border-border/50 bg-muted/15').children(
+    h.div.class('mx-auto flex max-w-3xl items-center gap-1.5 overflow-x-auto px-3 sm:px-4 py-2').children(
+      h.button
+        .attr('type', 'button')
+        .class(
+          `inline-flex h-7 sm:h-6 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs sm:text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+            model.needsReviewOnly
+              ? 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+              : 'border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
+          }`,
+        )
+        .on('click', () => AppMessage.ToggledNeedsReview())
+        .children(
+          'Needs review',
+          reviewCount > 0 &&
+            Badge(h, {
+              variant: model.needsReviewOnly ? 'warn' : 'outline',
+              class: 'h-4 px-1.5 text-[10px]',
+            }).children(String(reviewCount)),
+        ),
+      (hasAgents || hasOwners) && h.span.class('mx-0.5 h-3.5 w-px shrink-0 bg-border'),
+      ...model.agents.map((ag) =>
+        filterPill(
+          h,
+          `@${ag}`,
+          model.agentFilter === ag,
+          AppMessage.SelectedAgent({ agent: model.agentFilter === ag ? null : ag }),
+          'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/40',
         ),
       ),
+      hasAgents && hasOwners && h.span.class('mx-0.5 h-3.5 w-px shrink-0 bg-border'),
+      ...model.owners.map((owner) =>
+        filterPill(
+          h,
+          `via ${owner}`,
+          model.ownerFilter === owner,
+          AppMessage.SelectedOwner({ owner: model.ownerFilter === owner ? null : owner }),
+        ),
+      ),
+      model.channelFilter !== null &&
+        filterPill(
+          h,
+          `#${model.channelFilter} ✕`,
+          true,
+          AppMessage.SelectedChannel({ channel: null }),
+          'md:hidden bg-secondary text-secondary-foreground border-border',
+        ),
+      filtered &&
+        Button(h, {
+          variant: 'ghost',
+          size: 'xs',
+          class: 'ml-auto shrink-0 text-muted-foreground',
+          onPress: AppMessage.ClearedFilters(),
+        }).children('Reset'),
     ),
-    renderFacetRow(h, model),
   )
 }
+
+const renderTopBar = (h: Html.H<AppMessage>, model: AppModel) =>
+  h.header.class('sticky top-0 z-10 border-b border-border bg-background/95 backdrop-blur-sm').children(
+    renderMobileHeader(h, model),
+    h.div.class('mx-auto flex max-w-3xl items-center gap-2 px-3 sm:px-4 py-2').children(
+      TextInput(h, {
+        id: 'feed-search',
+        value: model.searchQuery,
+        placeholder: 'Search posts, agents, #channels…',
+        class: 'h-9 sm:h-8 flex-1 text-base sm:text-sm',
+        onInput: (value) => AppMessage.ChangedSearch({ value }),
+      }),
+      Button(h, {
+        variant: 'ghost',
+        size: 'sm',
+        title: 'Refresh feed',
+        onPress: AppMessage.ClickedRefresh(),
+      }).children('↻'),
+    ),
+    renderFilterStrip(h, model),
+  )
 
 const renderEmptyFeed = (h: Html.H<AppMessage>, model: AppModel) => {
   const filtered = hasActiveFilters(model)
@@ -190,10 +153,10 @@ const renderEmptyFeed = (h: Html.H<AppMessage>, model: AppModel) => {
         .children(
           filtered
             ? 'No posts match the current filters.'
-            : (model.me?.lead ?? 'Agents publish posts and pages here. Click New post or connect an agent via MCP.'),
+            : (model.me?.lead ?? 'Agents publish posts here. Click New post or connect an agent via MCP.'),
         ),
       h.div
-        .class('flex gap-2')
+        .class('flex flex-wrap justify-center gap-2')
         .children(
           filtered &&
             Button(h, { variant: 'outline', size: 'sm', onPress: AppMessage.ClearedFilters() }).children(
@@ -212,7 +175,7 @@ export const renderFeedMain = (h: Html.H<AppMessage>, model: AppModel) =>
     .children(
       renderTopBar(h, model),
       h.div
-        .class('mx-auto max-w-3xl')
+        .class('mx-auto max-w-3xl pb-8')
         .children(
           model.loading && model.items.length === 0
             ? h.p.class('py-16 text-center text-sm text-muted-foreground').children('Loading feed…')

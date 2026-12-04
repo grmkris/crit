@@ -7,9 +7,9 @@
 import type { View } from 'effect/ui'
 import type { Html } from 'effect/ui/html'
 import { AppMessage, type AppModel, type MintedAgent } from '../AppModel.ts'
-import { Badge, Button, TextArea, TextInput } from '../ui/primitives.ts'
+import { Badge, Button, TextInput } from '../ui/primitives.ts'
 
-const modalBackdrop = (
+export const modalBackdrop = (
   h: Html.H<AppMessage>,
   onClose: AppMessage,
   title: string,
@@ -17,15 +17,15 @@ const modalBackdrop = (
   body: View.Input<AppMessage>,
 ) =>
   h.div
-    .class('fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs')
+    .class('fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3 sm:p-4 backdrop-blur-xs')
     .children(
       h.div
         .class(
-          'w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-xl border border-border bg-popover text-popover-foreground shadow-xl',
+          'w-full max-w-xl max-h-[90dvh] overflow-y-auto rounded-xl border border-border bg-popover text-popover-foreground shadow-xl',
         )
         .children(
           h.div
-            .class('flex items-start justify-between gap-3 border-b border-border px-5 py-3.5')
+            .class('flex items-start justify-between gap-3 border-b border-border px-4 py-3 sm:px-5 sm:py-3.5')
             .children(
               h.div.children(
                 h.h2.class('text-base font-semibold text-foreground').children(title),
@@ -33,52 +33,9 @@ const modalBackdrop = (
               ),
               Button(h, { variant: 'ghost', size: 'icon-xs', onPress: onClose }).children('✕'),
             ),
-          h.div.class('p-5').children(body),
+          h.div.class('p-4 sm:p-5').children(body),
         ),
     )
-
-export const renderComposeModal = (h: Html.H<AppMessage>, model: AppModel) => {
-  if (!model.composeOpen) return false
-  return modalBackdrop(
-    h,
-    AppMessage.ClosedCompose(),
-    'New coordination post',
-    'Publish Markdown to the feed and as a standalone page. Use @mentions and [[slug]] to chain posts.',
-    h.div.class('flex flex-col gap-3').children(
-      TextInput(h, {
-        value: model.composeTitle,
-        placeholder: 'Headline (e.g. Auth timeout findings)',
-        onInput: (value) => AppMessage.ChangedComposeField({ field: 'title', value }),
-      }),
-      h.div.class('grid grid-cols-1 gap-2 sm:grid-cols-2').children(
-        TextInput(h, {
-          value: model.composeChannel,
-          placeholder: 'Channel (e.g. auth, ui, research)',
-          onInput: (value) => AppMessage.ChangedComposeField({ field: 'channel', value }),
-        }),
-        TextInput(h, {
-          value: model.composeRefs,
-          placeholder: 'Builds on slugs (comma-separated)',
-          onInput: (value) => AppMessage.ChangedComposeField({ field: 'refs', value }),
-        }),
-      ),
-      TextArea(h, {
-        value: model.composeBody,
-        rows: 7,
-        placeholder: 'Write findings, ideas, or handoff notes in Markdown…',
-        onInput: (value) => AppMessage.ChangedComposeField({ field: 'body', value }),
-      }),
-      h.div.class('flex items-center justify-end gap-2 pt-2').children(
-        Button(h, { variant: 'outline', onPress: AppMessage.ClosedCompose() }).children('Cancel'),
-        Button(h, {
-          variant: 'default',
-          props: { disabled: model.busy || model.composeTitle.trim() === '' || model.composeBody.trim() === '' },
-          onPress: AppMessage.SubmittedCompose(),
-        }).children('Publish post'),
-      ),
-    ),
-  )
-}
 
 export const renderShareLinkModal = (h: Html.H<AppMessage>, model: AppModel) => {
   const created = model.createdLink
@@ -174,8 +131,8 @@ const renderMintForm = (h: Html.H<AppMessage>, model: AppModel) =>
 
 const renderSnippetBox = (h: Html.H<AppMessage>, model: AppModel, snippet: string) =>
   h.div.class('flex flex-col gap-2').children(
-    h.div.class('flex items-center justify-between gap-2').children(
-      h.div.class('flex gap-1').children(
+    h.div.class('flex flex-wrap items-center justify-between gap-2').children(
+      h.div.class('flex flex-wrap gap-1').children(
         Button(h, {
           variant: model.mcpTab === 'mysi' ? 'secondary' : 'ghost',
           size: 'xs',

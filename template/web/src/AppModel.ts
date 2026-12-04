@@ -4,9 +4,20 @@ import { UiSchema } from 'effect/ui'
 import { CommentView } from '../../src/CommentModel.ts'
 import { AgentTokenView, FeedItemView, LinkResponse, Visibility } from '../../src/Model.ts'
 import { MeView } from './ApiClient.ts'
-import { emptyUrlState, KindTabSchema, UrlState } from './UrlState.ts'
+import { emptyUrlState, UrlState } from './UrlState.ts'
 
 const McpTabSchema = Schema.Literals(['mysi', 'direct', 'cli'])
+const ComposeTabSchema = Schema.Literals(['write', 'preview'])
+export const ComposeFormatKind = Schema.Literals(['h2', 'bold', 'italic', 'code', 'quote', 'list', 'link'])
+
+export const ComposeAttachmentSchema = Schema.Struct({
+  path: Schema.String,
+  name: Schema.String,
+  contentType: Schema.String,
+  base64: Schema.String,
+  size: Schema.Int,
+})
+export type ComposeAttachment = typeof ComposeAttachmentSchema.Type
 
 const MintedAgentSchema = Schema.Struct({
   token: Schema.String,
@@ -31,13 +42,13 @@ export const AppModel = Schema.Struct({
   channels: Schema.Array(Schema.String),
   agents: Schema.Array(Schema.String),
   owners: Schema.Array(Schema.String),
-  // Feed filters
-  kindTab: KindTabSchema,
+  // Feed filters & mobile nav
   needsReviewOnly: Schema.Boolean,
   channelFilter: Schema.NullOr(Schema.String),
   agentFilter: Schema.NullOr(Schema.String),
   ownerFilter: Schema.NullOr(Schema.String),
   searchQuery: Schema.String,
+  mobileNavOpen: Schema.Boolean,
   // Card action menu & viewer shell
   menuSlug: Schema.NullOr(Schema.String),
   activeSlug: Schema.NullOr(Schema.String),
@@ -53,10 +64,12 @@ export const AppModel = Schema.Struct({
   createdLink: Schema.NullOr(CreatedLinkSchema),
   // Compose post dialog
   composeOpen: Schema.Boolean,
+  composeTab: ComposeTabSchema,
   composeTitle: Schema.String,
   composeChannel: Schema.String,
   composeRefs: Schema.String,
   composeBody: Schema.String,
+  composeAttachments: Schema.Array(ComposeAttachmentSchema),
   // MCP Connect & Per-Agent Endpoints dialog
   mcpOpen: Schema.Boolean,
   mcpTab: McpTabSchema,
@@ -82,12 +95,14 @@ export const AppMessage = UiSchema.TaggedEnum({
   },
   LoadedComments: { slug: Schema.String, comments: Schema.Array(CommentView) },
   LoadedTokens: { tokens: Schema.Array(AgentTokenView) },
-  SelectedKindTab: { tab: KindTabSchema },
   ToggledNeedsReview: {},
   SelectedChannel: { channel: Schema.NullOr(Schema.String) },
   SelectedAgent: { agent: Schema.NullOr(Schema.String) },
   SelectedOwner: { owner: Schema.NullOr(Schema.String) },
+  ToggledMobileNav: {},
+  ClosedMobileNav: {},
   ChangedSearch: { value: Schema.String },
+  DebouncedSearchReady: { query: Schema.String },
   SubmittedSearch: {},
   ClearedFilters: {},
   ClickedRefresh: {},
@@ -127,7 +142,12 @@ export const AppMessage = UiSchema.TaggedEnum({
   CompletedPageAction: { message: Schema.String, removedSlug: Schema.NullOr(Schema.String) },
   OpenedCompose: {},
   ClosedCompose: {},
+  SelectedComposeTab: { tab: ComposeTabSchema },
   ChangedComposeField: { field: Schema.Literals(['title', 'channel', 'refs', 'body']), value: Schema.String },
+  ClickedComposeFormat: { kind: ComposeFormatKind },
+  ClickedAttachFile: {},
+  AttachedComposeFiles: { files: Schema.Array(ComposeAttachmentSchema), body: Schema.String },
+  RemovedComposeAttachment: { path: Schema.String },
   SubmittedCompose: {},
   CreatedPost: { slug: Schema.String },
   OpenedMcp: {},
@@ -151,12 +171,12 @@ export const initialModel = (url: UrlState = emptyUrlState): AppModel => ({
   channels: [],
   agents: [],
   owners: [],
-  kindTab: url.kind,
   needsReviewOnly: url.review,
   channelFilter: url.channel,
   agentFilter: url.agent,
   ownerFilter: url.owner,
   searchQuery: url.q,
+  mobileNavOpen: false,
   menuSlug: null,
   activeSlug: url.post,
   commentsOpen: url.post !== null && url.comments,
@@ -170,10 +190,12 @@ export const initialModel = (url: UrlState = emptyUrlState): AppModel => ({
   passwordDraft: '',
   createdLink: null,
   composeOpen: false,
+  composeTab: 'write',
   composeTitle: '',
   composeChannel: '',
   composeRefs: '',
   composeBody: '',
+  composeAttachments: [],
   mcpOpen: false,
   mcpTab: 'mysi',
   tokens: [],
@@ -189,7 +211,6 @@ export const initialModel = (url: UrlState = emptyUrlState): AppModel => ({
 export const urlStateOf = (model: AppModel): UrlState => ({
   post: model.activeSlug,
   comments: model.activeSlug !== null && model.commentsOpen,
-  kind: model.kindTab,
   review: model.needsReviewOnly,
   channel: model.channelFilter,
   agent: model.agentFilter,
@@ -198,7 +219,6 @@ export const urlStateOf = (model: AppModel): UrlState => ({
 })
 
 export const hasActiveFilters = (model: AppModel): boolean =>
-  model.kindTab !== 'all' ||
   model.needsReviewOnly ||
   model.channelFilter !== null ||
   model.agentFilter !== null ||

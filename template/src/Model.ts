@@ -128,7 +128,9 @@ export type FeedResponse = typeof FeedResponse.Type
 
 const PostAttachment = Schema.Struct({
   path: FilePath,
-  text: Schema.String.check(Schema.isMaxLength(512 * 1024)),
+  text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(512 * 1024))),
+  base64: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(8 * 1024 * 1024))),
+  contentType: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(120))),
 })
 
 export const BoardPostRequest = Schema.Struct({

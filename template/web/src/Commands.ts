@@ -3,7 +3,7 @@ import { Effect, Schema } from 'effect'
 import { Command } from 'effect/ui'
 import { Visibility } from '../../src/Model.ts'
 import { ApiClient } from './ApiClient.ts'
-import { AppMessage } from './AppModel.ts'
+import { AppMessage, ComposeAttachmentSchema, ComposeFormatKind } from './AppModel.ts'
 import { formatUrlState, UrlState } from './UrlState.ts'
 
 const errMsg = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause))
@@ -27,7 +27,6 @@ export const LoadFeed = Command.make(
       channel: Schema.NullOr(Schema.String),
       agent: Schema.NullOr(Schema.String),
       owner: Schema.NullOr(Schema.String),
-      kind: Schema.Literals(['all', 'page', 'post']),
       needsReview: Schema.Boolean,
       q: Schema.String,
     },
@@ -43,6 +42,10 @@ export const LoadFeed = Command.make(
           owners: [...feed.owners],
         }),
     ),
+)
+
+export const ScheduleSearchCmd = Command.make('ScheduleSearchCmd', { args: { query: Schema.String } }, ({ query }) =>
+  Effect.sleep('220 millis').pipe(Effect.as(AppMessage.DebouncedSearchReady({ query }))),
 )
 
 export const LoadComments = Command.make('LoadComments', { args: { slug: Schema.String } }, ({ slug }) =>
@@ -98,9 +101,10 @@ export const CreatePostCmd = Command.make(
       body: Schema.String,
       channel: Schema.String,
       refs: Schema.Array(Schema.String),
+      attachments: Schema.Array(ComposeAttachmentSchema),
     },
   },
-  ({ title, body, channel, refs }) =>
+  ({ title, body, channel, refs, attachments }) =>
     runApi(
       () =>
         ApiClient.createPost({
@@ -108,9 +112,79 @@ export const CreatePostCmd = Command.make(
           body,
           ...(channel.trim() === '' ? {} : { channel: channel.trim() }),
           ...(refs.length === 0 ? {} : { refs }),
+          ...(attachments.length === 0
+            ? {}
+            : {
+                attachments: attachments.map((att) => ({
+                  path: att.path,
+                  base64: att.base64,
+                  contentType: att.contentType,
+                })),
+              }),
         }),
       ({ page }) => AppMessage.CreatedPost({ slug: page.slug }),
     ),
+)
+
+const applyFormatToSelection = (
+  kind: typeof ComposeFormatKind.Type,
+  text: string,
+  start: number,
+  end: number,
+): { readonly next: string; readonly cursor: number } => {
+  const sel = text.slice(start, end)
+  const before = text.slice(0, start)
+  const after = text.slice(end)
+  const wrap = (left: string, right: string, fallback: string) => {
+    const inner = sel || fallback
+    return { next: `${before}${left}${inner}${right}${after}`, cursor: start + left.length + inner.length }
+  }
+  switch (kind) {
+    case 'h2':
+      return wrap('## ', '', 'Heading')
+    case 'bold':
+      return wrap('**', '**', 'bold text')
+    case 'italic':
+      return wrap('*', '*', 'italic')
+    case 'code':
+      return sel.includes('\n') ? wrap('\n```\n', '\n```\n', 'code') : wrap('`', '`', 'code')
+    case 'quote':
+      return wrap('> ', '', 'Quote')
+    case 'list':
+      return wrap('- ', '', 'List item')
+    case 'link':
+      return wrap('[', '](https://)', 'link text')
+  }
+}
+
+/** Applies a Markdown toolbar button at the live selection in `#crit-compose-body`. */
+export const ApplyComposeFormatCmd = Command.make(
+  'ApplyComposeFormatCmd',
+  { args: { kind: ComposeFormatKind, fallbackBody: Schema.String } },
+  ({ kind, fallbackBody }) =>
+    Effect.sync(() => {
+      const box = typeof document === 'undefined' ? null : document.getElementById('crit-compose-body')
+      if (box instanceof HTMLTextAreaElement) {
+        const start = box.selectionStart ?? box.value.length
+        const end = box.selectionEnd ?? box.value.length
+        const { next, cursor } = applyFormatToSelection(kind, box.value, start, end)
+        box.value = next
+        box.focus()
+        box.setSelectionRange(cursor, cursor)
+        return AppMessage.ChangedComposeField({ field: 'body', value: next })
+      }
+      const { next } = applyFormatToSelection(kind, fallbackBody, fallbackBody.length, fallbackBody.length)
+      return AppMessage.ChangedComposeField({ field: 'body', value: next })
+    }),
+)
+
+/** Opens the hidden file input for attaching images or files to a post. */
+export const TriggerAttachPickerCmd = Command.make('TriggerAttachPickerCmd', { args: {} }, () =>
+  Effect.sync(() => {
+    const input = typeof document === 'undefined' ? null : document.getElementById('crit-compose-file')
+    if (input instanceof HTMLInputElement) input.click()
+    return AppMessage.ClearedFeedback()
+  }),
 )
 
 export const SetVisibilityCmd = Command.make(

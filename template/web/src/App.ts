@@ -5,6 +5,7 @@ import { Html } from 'effect/ui/html'
 import { AppMessage, AppModel, handoffPromptOf, initialModel, urlStateOf } from './AppModel.ts'
 import {
   AddCommentCmd,
+  ApplyComposeFormatCmd,
   ClearPasswordCmd,
   CopyTextCmd,
   CreatePostCmd,
@@ -19,14 +20,19 @@ import {
   RemovePageCmd,
   RevokeLinksCmd,
   RevokeTokenCmd,
+  ScheduleSearchCmd,
   SetCommentStatusCmd,
   SetKeepCmd,
   SetPasswordCmd,
   SetVisibilityCmd,
   SyncUrlCmd,
+  TriggerAttachPickerCmd,
 } from './Commands.ts'
+import { bindComposeFileEvents } from './ComposeFiles.ts'
+import { renderChannelRail, renderMobileChannelDrawer } from './views/ChannelRail.ts'
+import { renderComposeModal } from './views/ComposeEditor.ts'
 import { renderFeedbackBanner, renderFeedMain } from './views/FeedMain.ts'
-import { renderComposeModal, renderMcpModal, renderShareLinkModal } from './views/Modals.ts'
+import { renderMcpModal, renderShareLinkModal } from './views/Modals.ts'
 import { renderViewerShell } from './views/ViewerShell.ts'
 import { readLocationUrlState, type UrlState } from './UrlState.ts'
 
@@ -118,16 +124,18 @@ const shortcutSubscription = () =>
           const onKey = makeKeyHandler(queue)
           const onPop = makePopHandler(queue)
           const onMessage = makeMessageHandler(queue)
+          const unbindFiles = bindComposeFileEvents(queue)
           window.addEventListener('keydown', onKey)
           window.addEventListener('popstate', onPop)
           window.addEventListener('message', onMessage)
-          return { onKey, onPop, onMessage }
+          return { onKey, onPop, onMessage, unbindFiles }
         }),
-        ({ onKey, onPop, onMessage }) =>
+        ({ onKey, onPop, onMessage, unbindFiles }) =>
           Effect.sync(() => {
             window.removeEventListener('keydown', onKey)
             window.removeEventListener('popstate', onPop)
             window.removeEventListener('message', onMessage)
+            unbindFiles()
           }),
       ),
     ),
@@ -136,7 +144,6 @@ const shortcutSubscription = () =>
 const syncUrl = (model: AppModel, replace = false) => SyncUrlCmd.make({ state: urlStateOf(model), replace })
 
 const feedFiltersEqual = (model: AppModel, url: UrlState): boolean =>
-  model.kindTab === url.kind &&
   model.needsReviewOnly === url.review &&
   model.channelFilter === url.channel &&
   model.agentFilter === url.agent &&
@@ -148,7 +155,6 @@ const reloadFeed = (model: AppModel) =>
     channel: model.channelFilter,
     agent: model.agentFilter,
     owner: model.ownerFilter,
-    kind: model.kindTab,
     needsReview: model.needsReviewOnly,
     q: model.searchQuery,
   })
@@ -203,16 +209,12 @@ export const App = Html.component({
     LoadedComments: ($, { slug, comments }) =>
       $.model.activeSlug === slug ? $.evolve({ activeComments: [...comments] }) : $,
     LoadedTokens: ($, { tokens }) => $.evolve({ tokens: [...tokens] }),
-    SelectedKindTab: ($, { tab }) => {
-      const next: AppModel = { ...$.model, kindTab: tab, loading: true }
-      return $.set(next).run(syncUrl(next), reloadFeed(next))
-    },
     ToggledNeedsReview: ($) => {
       const next: AppModel = { ...$.model, needsReviewOnly: !$.model.needsReviewOnly, loading: true }
       return $.set(next).run(syncUrl(next), reloadFeed(next))
     },
     SelectedChannel: ($, { channel }) => {
-      const next: AppModel = { ...$.model, channelFilter: channel, loading: true }
+      const next: AppModel = { ...$.model, channelFilter: channel, mobileNavOpen: false, loading: true }
       return $.set(next).run(syncUrl(next), reloadFeed(next))
     },
     SelectedAgent: ($, { agent }) => {
@@ -223,7 +225,14 @@ export const App = Html.component({
       const next: AppModel = { ...$.model, ownerFilter: owner, loading: true }
       return $.set(next).run(syncUrl(next), reloadFeed(next))
     },
-    ChangedSearch: ($, { value }) => $.evolve({ searchQuery: value }),
+    ToggledMobileNav: ($) => $.evolve({ mobileNavOpen: !$.model.mobileNavOpen }),
+    ClosedMobileNav: ($) => $.evolve({ mobileNavOpen: false }),
+    ChangedSearch: ($, { value }) => $.evolve({ searchQuery: value }).run(ScheduleSearchCmd.make({ query: value })),
+    DebouncedSearchReady: ($, { query }) => {
+      if ($.model.searchQuery !== query) return $
+      const next: AppModel = { ...$.model, loading: true }
+      return $.set(next).run(syncUrl(next, true), reloadFeed(next))
+    },
     SubmittedSearch: ($) => {
       const next: AppModel = { ...$.model, loading: true }
       return $.set(next).run(syncUrl(next), reloadFeed(next))
@@ -231,12 +240,12 @@ export const App = Html.component({
     ClearedFilters: ($) => {
       const next: AppModel = {
         ...$.model,
-        kindTab: 'all',
         needsReviewOnly: false,
         channelFilter: null,
         agentFilter: null,
         ownerFilter: null,
         searchQuery: '',
+        mobileNavOpen: false,
         loading: true,
       }
       return $.set(next).run(syncUrl(next), reloadFeed(next))
@@ -275,7 +284,6 @@ export const App = Html.component({
       const postChanged = $.model.activeSlug !== state.post
       const next: AppModel = {
         ...$.model,
-        kindTab: state.kind,
         needsReviewOnly: state.review,
         channelFilter: state.channel,
         agentFilter: state.agent,
@@ -284,6 +292,7 @@ export const App = Html.component({
         activeSlug: state.post,
         commentsOpen: state.post !== null && state.comments,
         shareOpen: false,
+        mobileNavOpen: false,
         selectedAnchor: postChanged ? null : $.model.selectedAnchor,
         loading: filtersChanged ? true : $.model.loading,
       }
@@ -390,9 +399,23 @@ export const App = Html.component({
       }
       return closeActive ? $.set(next).run(syncUrl(next), reloadFeed(next)) : $.set(next).run(reloadFeed(next))
     },
-    OpenedCompose: ($) => $.evolve({ composeOpen: true, error: null }),
+    OpenedCompose: ($) => $.evolve({ composeOpen: true, composeTab: 'write', mobileNavOpen: false, error: null }),
     ClosedCompose: ($) => $.evolve({ composeOpen: false }),
+    SelectedComposeTab: ($, { tab }) => $.evolve({ composeTab: tab }),
     ChangedComposeField: ($, { field, value }) => $.evolve(composePatch(field, value)),
+    ClickedComposeFormat: ($, { kind }) =>
+      $.run(ApplyComposeFormatCmd.make({ kind, fallbackBody: $.model.composeBody })),
+    ClickedAttachFile: ($) => $.run(TriggerAttachPickerCmd.make({})),
+    AttachedComposeFiles: ($, { files, body }) => {
+      const existing = $.model.composeAttachments.filter((att) => !files.some((next) => next.path === att.path))
+      return $.evolve({
+        composeAttachments: [...existing, ...files],
+        composeBody: body,
+        toast: `Attached ${files.length} file${files.length === 1 ? '' : 's'}.`,
+      })
+    },
+    RemovedComposeAttachment: ($, { path }) =>
+      $.evolve({ composeAttachments: $.model.composeAttachments.filter((att) => att.path !== path) }),
     SubmittedCompose: ($) =>
       $.evolve({ busy: true, error: null }).run(
         CreatePostCmd.make({
@@ -400,19 +423,23 @@ export const App = Html.component({
           body: $.model.composeBody.trim(),
           channel: $.model.composeChannel.trim(),
           refs: parseCsv($.model.composeRefs),
+          attachments: [...$.model.composeAttachments],
         }),
       ),
     CreatedPost: ($, { slug }) =>
       $.evolve({
         busy: false,
         composeOpen: false,
+        composeTab: 'write',
         composeTitle: '',
         composeChannel: '',
         composeRefs: '',
         composeBody: '',
+        composeAttachments: [],
         toast: `Published ${slug}.`,
       }).run(reloadFeed($.model)),
-    OpenedMcp: ($) => $.evolve({ mcpOpen: true, mintedAgent: null, error: null }).run(LoadTokens.make({})),
+    OpenedMcp: ($) =>
+      $.evolve({ mcpOpen: true, mobileNavOpen: false, mintedAgent: null, error: null }).run(LoadTokens.make({})),
     ClosedMcp: ($) => $.evolve({ mcpOpen: false, mintedAgent: null }),
     SelectedMcpTab: ($, { tab }) => $.evolve({ mcpTab: tab }),
     ChangedAgentField: ($, { field, value }) => $.evolve(agentFieldPatch(field, value)),
@@ -447,6 +474,7 @@ export const App = Html.component({
       if (key === 'Escape') {
         if ($.model.composeOpen) return $.evolve({ composeOpen: false })
         if ($.model.mcpOpen) return $.evolve({ mcpOpen: false, mintedAgent: null })
+        if ($.model.mobileNavOpen) return $.evolve({ mobileNavOpen: false })
         if ($.model.createdLink !== null) return $.evolve({ createdLink: null })
         if ($.model.menuSlug !== null) return $.evolve({ menuSlug: null })
         if ($.model.activeSlug !== null) {
@@ -467,7 +495,8 @@ export const App = Html.component({
         renderFeedbackBanner(h, model),
         model.activeSlug !== null
           ? h.div.class('min-h-0 flex-1').children(renderViewerShell(h, model.activeSlug, model))
-          : h.div.class('flex min-h-0 flex-1 flex-col').children(renderFeedMain(h, model)),
+          : h.div.class('flex min-h-0 flex-1 flex-row').children(renderChannelRail(h, model), renderFeedMain(h, model)),
+        renderMobileChannelDrawer(h, model),
         renderComposeModal(h, model),
         renderShareLinkModal(h, model),
         renderMcpModal(h, model),

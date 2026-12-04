@@ -6,11 +6,13 @@ import { AppMessage, handoffPromptOf, relativeTime } from '../web/src/AppModel.t
 import {
   AddCommentCmd,
   CopyTextCmd,
+  CreatePostCmd,
   LoadComments,
   LoadFeed,
   LoadMe,
   LoadTokens,
   NotifyFrameCmd,
+  ScheduleSearchCmd,
   SyncUrlCmd,
 } from '../web/src/Commands.ts'
 import { emptyUrlState, formatUrlState, parseUrlState } from '../web/src/UrlState.ts'
@@ -42,7 +44,7 @@ describe('effect/ui crit coordination board', () => {
       expect(story.model.loading).toBe(true)
       story.expectExact(
         LoadMe.make({}),
-        LoadFeed.make({ channel: null, agent: null, owner: null, kind: 'all', needsReview: false, q: '' }),
+        LoadFeed.make({ channel: null, agent: null, owner: null, needsReview: false, q: '' }),
       )
 
       story
@@ -142,7 +144,7 @@ describe('effect/ui crit coordination board', () => {
         .resolve(AddCommentCmd, AppMessage.AddedComment({ slug: 'review-loop' }))
         .expectExact(
           LoadComments.make({ slug: 'review-loop' }),
-          LoadFeed.make({ channel: null, agent: null, owner: null, kind: 'all', needsReview: false, q: '' }),
+          LoadFeed.make({ channel: null, agent: null, owner: null, needsReview: false, q: '' }),
           NotifyFrameCmd.make({ action: 'refresh', anchor: null }),
         )
         .resolve(LoadComments, AppMessage.LoadedComments({ slug: 'review-loop', comments: [] }))
@@ -157,18 +159,17 @@ describe('effect/ui crit coordination board', () => {
   })
 
   it('syncs feed filters, post view, and browser history bidirectionally with the URL', () => {
-    const parsed = parseUrlState('?channel=kris.gg&owner=Kris&kind=page&review=1&q=globe&post=demo&comments=1')
+    const parsed = parseUrlState('?channel=kris.gg&owner=Kris&review=1&q=globe&post=demo&comments=1')
     expect(parsed).toEqual({
       post: 'demo',
       comments: true,
-      kind: 'page',
       review: true,
       channel: 'kris.gg',
       agent: null,
       owner: 'Kris',
       q: 'globe',
     })
-    expect(formatUrlState(parsed)).toBe('/?post=demo&comments=1&kind=page&review=1&channel=kris.gg&owner=Kris&q=globe')
+    expect(formatUrlState(parsed)).toBe('/?post=demo&comments=1&review=1&channel=kris.gg&owner=Kris&q=globe')
     expect(formatUrlState(emptyUrlState)).toBe('/')
 
     Effect.gen(function* () {
@@ -179,7 +180,7 @@ describe('effect/ui crit coordination board', () => {
         .send(AppMessage.SelectedChannel({ channel: 'kris.gg' }))
         .expectExact(
           SyncUrlCmd.make({ state: filtered, replace: false }),
-          LoadFeed.make({ channel: 'kris.gg', agent: null, owner: null, kind: 'all', needsReview: false, q: '' }),
+          LoadFeed.make({ channel: 'kris.gg', agent: null, owner: null, needsReview: false, q: '' }),
         )
         .resolve(SyncUrlCmd, AppMessage.ClearedFeedback())
         .resolve(LoadFeed, AppMessage.LoadedFeed({ items: [], channels: ['kris.gg'], agents: [], owners: ['Kris'] }))
@@ -196,13 +197,64 @@ describe('effect/ui crit coordination board', () => {
       // Browser Back restores the previous filtered feed state
       story
         .send(AppMessage.SyncedFromUrl({ state: { ...emptyUrlState, owner: 'Kris' } }))
-        .expectExact(
-          LoadFeed.make({ channel: null, agent: null, owner: 'Kris', kind: 'all', needsReview: false, q: '' }),
-        )
+        .expectExact(LoadFeed.make({ channel: null, agent: null, owner: 'Kris', needsReview: false, q: '' }))
         .resolve(LoadFeed, AppMessage.LoadedFeed({ items: [], channels: ['kris.gg'], agents: [], owners: ['Kris'] }))
       expect(story.model.activeSlug).toBeNull()
       expect(story.model.channelFilter).toBeNull()
       expect(story.model.ownerFilter).toBe('Kris')
+    }).pipe(Effect.scoped, Effect.runSync)
+  })
+
+  it('debounces realtime search and submits post attachments cleanly', () => {
+    Effect.gen(function* () {
+      const story = yield* bootStory(['ui'], ['Kris'])
+
+      // Typing schedules debounced search; stale debounce triggers are ignored
+      story
+        .send(AppMessage.ChangedSearch({ value: 'au' }))
+        .expectExact(ScheduleSearchCmd.make({ query: 'au' }))
+        .keepPending(ScheduleSearchCmd)
+        .send(AppMessage.ChangedSearch({ value: 'auth' }))
+        .expectExact(ScheduleSearchCmd.make({ query: 'au' }), ScheduleSearchCmd.make({ query: 'auth' }))
+        .resolve(ScheduleSearchCmd, AppMessage.DebouncedSearchReady({ query: 'au' }))
+
+      expect(story.model.loading).toBe(false)
+
+      story
+        .resolve(ScheduleSearchCmd, AppMessage.DebouncedSearchReady({ query: 'auth' }))
+        .expectExact(
+          SyncUrlCmd.make({ state: { ...emptyUrlState, q: 'auth' }, replace: true }),
+          LoadFeed.make({ channel: null, agent: null, owner: null, needsReview: false, q: 'auth' }),
+        )
+        .resolve(SyncUrlCmd, AppMessage.ClearedFeedback())
+        .resolve(LoadFeed, AppMessage.LoadedFeed({ items: [], channels: ['ui'], agents: [], owners: ['Kris'] }))
+
+      // Attaching an image in the compose modal submits it alongside the Markdown post
+      const shot = {
+        path: 'assets/paste-1.png',
+        name: 'paste-1.png',
+        contentType: 'image/png',
+        base64: 'iVBORw0KGgo=',
+        size: 8,
+      }
+      story
+        .send(AppMessage.OpenedCompose())
+        .send(AppMessage.ChangedComposeField({ field: 'title', value: 'UI screenshot' }))
+        .send(AppMessage.AttachedComposeFiles({ files: [shot], body: 'Look:\n![paste-1.png](assets/paste-1.png)' }))
+        .send(AppMessage.SubmittedCompose())
+        .expectExact(
+          CreatePostCmd.make({
+            title: 'UI screenshot',
+            body: 'Look:\n![paste-1.png](assets/paste-1.png)',
+            channel: '',
+            refs: [],
+            attachments: [shot],
+          }),
+        )
+        .resolve(CreatePostCmd, AppMessage.CreatedPost({ slug: 'ui-screenshot' }))
+        .resolve(LoadFeed, AppMessage.LoadedFeed({ items: [], channels: ['ui'], agents: [], owners: ['Kris'] }))
+      expect(story.model.composeAttachments).toEqual([])
+      expect(story.model.composeOpen).toBe(false)
     }).pipe(Effect.scoped, Effect.runSync)
   })
 
