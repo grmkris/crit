@@ -78,15 +78,13 @@ export const storeOtpCode = (
   now: string,
 ) =>
   attempt(() =>
-    db.batch([
-      db.prepare('UPDATE auth_codes SET used_at = ?2 WHERE email = ?1 AND used_at IS NULL').bind(email, now),
-      db
-        .prepare(
-          `INSERT INTO auth_codes (id, email, code_hash, attempts, expires_at, used_at, created_at)
-           VALUES (?1, ?2, ?3, 0, ?4, NULL, ?5)`,
-        )
-        .bind(id, email, codeHash, expiresAt, now),
-    ]),
+    db
+      .prepare(
+        `INSERT INTO auth_codes (id, email, code_hash, attempts, expires_at, used_at, created_at)
+         VALUES (?1, ?2, ?3, 0, ?4, NULL, ?5)`,
+      )
+      .bind(id, email, codeHash, expiresAt, now)
+      .run(),
   )
 
 export const consumeOtpCode = Effect.fn('crit.auth.consumeOtp')(function* (
@@ -99,24 +97,37 @@ export const consumeOtpCode = Effect.fn('crit.auth.consumeOtp')(function* (
     db
       .prepare(
         `SELECT id, code_hash, attempts FROM auth_codes
-         WHERE email = ?1 AND used_at IS NULL AND expires_at > ${NOW}
-         ORDER BY created_at DESC LIMIT 1`,
+         WHERE email = ?1 AND used_at IS NULL AND expires_at > ${NOW} AND attempts < 5
+         ORDER BY created_at DESC LIMIT 5`,
       )
       .bind(email)
       .all(),
   )
-  const row = first(yield* otpRows(result.results))
-  if (Option.isNone(row) || row.value.attempts >= 5) return false
-  if (row.value.code_hash !== codeHash) {
-    yield* attempt(() =>
-      db.prepare('UPDATE auth_codes SET attempts = attempts + 1 WHERE id = ?1').bind(row.value.id).run(),
-    )
+  const rows = yield* otpRows(result.results)
+  const matched = rows.find((row) => row.code_hash === codeHash)
+  if (matched === undefined) {
+    if (rows.length > 0) {
+      yield* attempt(() =>
+        db
+          .prepare(
+            `UPDATE auth_codes SET attempts = attempts + 1 WHERE email = ?1 AND used_at IS NULL AND expires_at > ${NOW}`,
+          )
+          .bind(email)
+          .run(),
+      )
+    }
     return false
   }
   const updated = yield* attempt(() =>
-    db.prepare('UPDATE auth_codes SET used_at = ?2 WHERE id = ?1 AND used_at IS NULL').bind(row.value.id, now).run(),
+    db.prepare('UPDATE auth_codes SET used_at = ?2 WHERE id = ?1 AND used_at IS NULL').bind(matched.id, now).run(),
   )
-  return updated.meta.changes > 0
+  if (updated.meta.changes > 0) {
+    yield* attempt(() =>
+      db.prepare('UPDATE auth_codes SET used_at = ?2 WHERE email = ?1 AND used_at IS NULL').bind(email, now).run(),
+    )
+    return true
+  }
+  return false
 })
 
 const maxAuthFailures = 5

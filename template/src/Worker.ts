@@ -88,6 +88,7 @@ const serveFeedApp = Effect.fn('crit.team.app')(function* (request: Request, env
     if (res.status === 200) {
       const headers = new Headers(res.headers)
       for (const [k, v] of Object.entries(guardHeaders)) headers.set(k, v)
+      headers.set('referrer-policy', 'same-origin')
       headers.set('cache-control', 'no-store')
       if (request.method === 'HEAD') return new Response(null, { status: 200, headers })
       const html = (yield* attempt(() => res.text())).replace(

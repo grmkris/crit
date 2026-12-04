@@ -137,16 +137,46 @@ const runTeamAuthChecks = async (url: string) => {
 }
 
 const runOtpChecks = async (url: string) => {
+  const loginRes = await fetch(`${url}/_crit/login?next=%2F`)
+  expect(loginRes.status).toBe(200)
+  expect(loginRes.headers.get('referrer-policy')).toBe('same-origin')
+
+  const crossSiteNullOrigin = await fetch(`${url}/_crit/auth/otp/request`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      origin: 'null',
+      'sec-fetch-site': 'cross-site',
+    },
+    body: new URLSearchParams({ email: 'mira@example.com', next: '/' }).toString(),
+  })
+  expect(crossSiteNullOrigin.status).toBe(403)
+
+  const bareNullOrigin = await fetch(`${url}/_crit/auth/otp/request`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      origin: 'null',
+    },
+    body: new URLSearchParams({ email: 'mira@example.com', next: '/' }).toString(),
+  })
+  expect(bareNullOrigin.status).toBe(403)
+
   const emailDir = join(process.cwd(), '.alchemy', 'local', 'email')
   try {
     rmSync(emailDir, { recursive: true, force: true })
   } catch {
     // ignore if absent
   }
-  const otpReq = await postForm(`${url}/_crit/auth/otp/request`, url, { email: 'mira@example.com', next: '/' })
-  expect(otpReq.status).toBe(200)
-  const code = findLatestEmailCode()
-  expect(code).toMatch(/^\d{6}$/u)
+  const otpReq = await postForm(`${url}/_crit/auth/otp/request`, 'null', { email: 'mira@example.com', next: '/' })
+  expect(otpReq.status).toBe(303)
+  expect(otpReq.headers.get('location')).toBe('/_crit/login?next=%2F&sent=mira%40example.com')
+  const code1 = findLatestEmailCode()
+  expect(code1).toMatch(/^\d{6}$/u)
+
+  // Requesting a second code (e.g. double-tap) must NOT invalidate the still-fresh first code
+  const otpReq2 = await postForm(`${url}/_crit/auth/otp/request`, url, { email: 'mira@example.com', next: '/' })
+  expect(otpReq2.status).toBe(303)
 
   const otpBad = await postForm(`${url}/_crit/auth/otp/verify`, url, {
     email: 'mira@example.com',
@@ -155,7 +185,11 @@ const runOtpChecks = async (url: string) => {
   })
   expect(otpBad.status).toBe(401)
 
-  const otpGood = await postForm(`${url}/_crit/auth/otp/verify`, url, { email: 'mira@example.com', code, next: '/' })
+  const otpGood = await postForm(`${url}/_crit/auth/otp/verify`, url, {
+    email: 'mira@example.com',
+    code: ` ${code1.slice(0, 3)} ${code1.slice(3)} `,
+    next: '/',
+  })
   expect(otpGood.status).toBe(303)
   const otpCookie = cookieFrom(otpGood)
   const idx = await fetch(`${url}/`, { headers: { cookie: otpCookie } })
@@ -165,7 +199,11 @@ const runOtpChecks = async (url: string) => {
   expect(feedRes.status).toBe(200)
   expect(await feedRes.text()).toContain('Secret Team')
 
-  const otpReplay = await postForm(`${url}/_crit/auth/otp/verify`, url, { email: 'mira@example.com', code, next: '/' })
+  const otpReplay = await postForm(`${url}/_crit/auth/otp/verify`, url, {
+    email: 'mira@example.com',
+    code: code1,
+    next: '/',
+  })
   expect(otpReplay.status).toBe(401)
 }
 

@@ -23,7 +23,13 @@ ${body}
 const html = (body: string, status: number): Response =>
   new Response(body, {
     status,
-    headers: { ...guardHeaders, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
+    headers: {
+      ...guardHeaders,
+      // Index controls submit plain HTML POST forms; `no-referrer` makes browsers strip Origin to `null`.
+      'referrer-policy': 'same-origin',
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+    },
   })
 
 /** What the index offers beside each page: decided by the site's settings, not by the page. */

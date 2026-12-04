@@ -34,6 +34,8 @@ const htmlResponse = (body: string, status: number, extraHeaders: Record<string,
     status,
     headers: {
       ...guardHeaders,
+      // Keep outbound referrers off cross-origin links without forcing browsers to send `Origin: null` on form POSTs.
+      'referrer-policy': 'same-origin',
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
       ...extraHeaders,
@@ -91,7 +93,8 @@ const clientIp = (request: Request): string =>
 const fromSameOrigin = (request: Request, url: URL) => {
   const origin = request.headers.get('origin')
   const site = request.headers.get('sec-fetch-site')
-  const bad = (origin !== null && origin !== url.origin) || (site !== null && site !== 'same-origin')
+  const sameOriginHeader = origin === url.origin || (origin === 'null' && site === 'same-origin')
+  const bad = (origin !== null && !sameOriginHeader) || (site !== null && site !== 'same-origin')
   return bad ? refuse(403, 'cross_site') : Effect.void
 }
 
@@ -118,7 +121,7 @@ const loginPage = (
           <input type="hidden" name="next" value="${escapeHtml(safe)}" />
           <input type="hidden" name="email" value="${escapeHtml(options.sentEmail)}" />
           <label>6-digit email code
-            <input name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required autofocus placeholder="123456" />
+            <input name="code" inputmode="numeric" pattern="[0-9\\s-]{6,12}" autocomplete="one-time-code" required autofocus placeholder="123456" />
           </label>
           <button type="submit">Verify code &amp; sign in</button>
         </form>
@@ -212,17 +215,34 @@ const handleOtpRequest = Effect.fn('crit.auth.otpRequest')(function* (request: R
     const codeHash = yield* attempt(() => hashOtp(email, code))
     const expiresAt = DateTime.formatIso(DateTime.add(now, { minutes: 10 }))
     yield* storeOtpCode(env.DB, randomId(), email, codeHash, expiresAt, DateTime.formatIso(now))
-    yield* attempt(() =>
+    const sent = yield* attempt(() =>
       mailer.send({
         from,
         to: email,
         subject: `${code} is your ${env.TITLE} sign-in code`,
         text: `Your 6-digit sign-in code for ${env.TITLE} (${url.origin}) is: ${code}\n\nThis code expires in 10 minutes.`,
       }),
+    ).pipe(
+      Effect.as(true),
+      Effect.catchTag('Unavailable', (failure) =>
+        Effect.logError('crit otp email send failed', failure.cause).pipe(Effect.as(false)),
+      ),
     )
+    if (!sent) {
+      return loginPage(
+        env,
+        next,
+        {
+          error: hasTeamPassword(env)
+            ? 'Could not deliver the 6-digit email code right now. Please sign in with the team password below.'
+            : 'Could not deliver the 6-digit email code right now. Please try again shortly.',
+        },
+        503,
+      )
+    }
   }
   yield* recordAuthFailure(env.DB, bucket, DateTime.formatIso(now), nowMs)
-  return loginPage(env, next, { sentEmail: email }, 200)
+  return redirect(`/_crit/login?next=${encodeURIComponent(next)}&sent=${encodeURIComponent(email)}`)
 })
 
 const handleOtpVerify = Effect.fn('crit.auth.otpVerify')(function* (request: Request, env: Env, url: URL) {
@@ -230,7 +250,7 @@ const handleOtpVerify = Effect.fn('crit.auth.otpVerify')(function* (request: Req
   yield* fromSameOrigin(request, url)
   const get = yield* readForm(request)
   const email = get('email').toLowerCase()
-  const code = get('code').replace(/\s+/gu, '')
+  const code = get('code').replace(/[\s-]+/gu, '')
   const next = safeNext(get('next'))
   const now = yield* DateTime.now
   const nowMs = DateTime.toEpochMillis(now)
@@ -309,23 +329,25 @@ const handlePartnerPassword = Effect.fn('crit.auth.partnerPassword')(function* (
   return redirect(`/${slug}/`, cookieHeader(partnerCookieName(slug), token, ttl, url))
 })
 
+const serveLoginGet = (env: Env, url: URL) => {
+  if (!hasBuiltinAuth(env)) return undefined
+  const sent = url.searchParams.get('sent')?.trim().toLowerCase() || undefined
+  return Effect.succeed(loginPage(env, url.searchParams.get('next') ?? '/', sent ? { sentEmail: sent } : {}))
+}
+
 export const authRoute = (request: Request, env: Env, url: URL) => {
   const path = url.pathname
-  if (path === '/_crit/login' && request.method === 'GET') {
-    return hasBuiltinAuth(env) ? Effect.succeed(loginPage(env, url.searchParams.get('next') ?? '/')) : undefined
-  }
-  if (path === '/_crit/logout' && request.method === 'POST') {
+  if (path === '/_crit/login' && (request.method === 'GET' || request.method === 'HEAD')) return serveLoginGet(env, url)
+  if (request.method !== 'POST') return undefined
+  if (path === '/_crit/logout') {
     return Effect.gen(function* () {
       yield* fromSameOrigin(request, url)
       return redirect('/_crit/login', cookieHeader(teamCookieName, '', 0, url))
     })
   }
-  if (path === '/_crit/auth/otp/request' && request.method === 'POST') return handleOtpRequest(request, env, url)
-  if (path === '/_crit/auth/otp/verify' && request.method === 'POST') return handleOtpVerify(request, env, url)
-  if (path === '/_crit/auth/password' && request.method === 'POST') return handleTeamPassword(request, env, url)
+  if (path === '/_crit/auth/otp/request') return handleOtpRequest(request, env, url)
+  if (path === '/_crit/auth/otp/verify') return handleOtpVerify(request, env, url)
+  if (path === '/_crit/auth/password') return handleTeamPassword(request, env, url)
   const pageMatch = /^\/_crit\/auth\/page\/([a-z0-9_][a-z0-9_-]{0,79})$/u.exec(path)
-  if (pageMatch !== null && request.method === 'POST') {
-    return handlePartnerPassword(request, env, url, pageMatch[1] ?? '')
-  }
-  return undefined
+  return pageMatch === null ? undefined : handlePartnerPassword(request, env, url, pageMatch[1] ?? '')
 }

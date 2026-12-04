@@ -20,8 +20,9 @@ import { linkPage } from './Shell.ts'
 export const fromHere = (request: Request, url: URL) => {
   const origin = request.headers.get('origin')
   const site = request.headers.get('sec-fetch-site')
+  const sameOriginHeader = origin === url.origin || (origin === 'null' && site === 'same-origin')
   const foreign =
-    (origin !== null && origin !== url.origin) || (site !== null && site !== 'same-origin') || (origin ?? site) === null
+    (origin !== null && !sameOriginHeader) || (site !== null && site !== 'same-origin') || (origin ?? site) === null
   return foreign ? refuse(403, 'cross_site') : Effect.void
 }
 
