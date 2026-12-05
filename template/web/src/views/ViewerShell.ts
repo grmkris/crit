@@ -2,7 +2,7 @@
  * Click-to-expand Viewer Shell (`/?post=<slug>`): wraps the standalone page (`/<slug>/`) in a full-height same-origin
  * iframe with a slim coordination top bar, Share/Visibility popover, and slide-over Comments Drawer.
  */
-import type { Html } from 'effect/ui/html'
+import type { Html } from '@effect/ui/html'
 import type { CommentView } from '../../../src/CommentModel.ts'
 import type { FeedItemView } from '../../../src/Model.ts'
 import { activeItemOf, AppMessage, type AppModel, relativeTime } from '../AppModel.ts'
@@ -14,7 +14,7 @@ const renderSharePanel = (h: Html.H<AppMessage>, item: FeedItemView, model: AppM
   const isPublic = item.visibility === 'public'
   const canPublic = model.me?.publicPages === true
   const canShare = model.me?.sharing === true
-  const builtin = model.me?.builtinAuth === true
+  const teamAuth = model.me?.teamAuth === true
   return h.div.class('border-b border-border bg-card px-4 py-3 text-xs flex flex-wrap items-center gap-3').children(
     h.div.class('flex items-center gap-2').children(
       Badge(h, { variant: isPublic ? 'ok' : 'secondary' }).children(isPublic ? 'Public (/p/)' : 'Team only'),
@@ -34,7 +34,7 @@ const renderSharePanel = (h: Html.H<AppMessage>, item: FeedItemView, model: AppM
     ),
     canShare &&
       h.div.class('flex items-center gap-2 border-l border-border pl-3').children(renderLinkControls(h, item, true)),
-    builtin &&
+    teamAuth &&
       h.div.class('flex items-center gap-1.5 border-l border-border pl-3').children(
         item.hasPassword
           ? h.div.class('flex items-center gap-1.5').children(

@@ -1,9 +1,9 @@
 /** Rich Markdown post composer modal: formatting toolbar, Write/Preview tabs, clipboard paste & file attachments. */
-import type { View } from 'effect/ui'
-import type { Html } from 'effect/ui/html'
+import type { View } from '@effect/ui'
+import type { Html } from '@effect/ui/html'
 import { AppMessage, type AppModel, type ComposeAttachment, type ComposeFormatKind } from '../AppModel.ts'
 import { Button, TextArea, TextInput } from '../ui/primitives.ts'
-import { modalBackdrop } from './Modals.ts'
+import { renderModalDialog } from './ModalShell.ts'
 
 const formatSize = (bytes: number): string =>
   bytes < 1024
@@ -236,14 +236,14 @@ const renderEditorToolbar = (h: Html.H<AppMessage>, model: AppModel) =>
       ),
     )
 
-export const renderComposeModal = (h: Html.H<AppMessage>, model: AppModel) => {
-  if (!model.composeOpen) return false
-  return modalBackdrop(
-    h,
-    AppMessage.ClosedCompose(),
-    'New post',
-    'Write in Markdown, paste screenshots (⌘V), drop files, or reference other posts with [[slug]].',
-    h.div.class('flex flex-col gap-3').children(
+export const renderComposeModal = (h: Html.H<AppMessage>, model: AppModel) =>
+  renderModalDialog(h, {
+    key: 'compose-modal',
+    open: model.composeOpen,
+    onClose: AppMessage.ClosedCompose(),
+    title: 'New post',
+    subtitle: 'Write in Markdown, paste screenshots (⌘V), drop files, or reference other posts with [[slug]].',
+    content: h.div.class('flex flex-col gap-3').children(
       h.input.attr('id', 'crit-compose-file').attr('type', 'file').attr('multiple', 'true').class('hidden'),
       TextInput(h, {
         value: model.composeTitle,
@@ -291,5 +291,4 @@ export const renderComposeModal = (h: Html.H<AppMessage>, model: AppModel) => {
         ),
       ),
     ),
-  )
-}
+  })

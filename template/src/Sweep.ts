@@ -7,10 +7,10 @@
  * Each run does a bounded amount, so it fits a Worker's limits; what is left waits for the next run.
  */
 import { Effect, Schema } from 'effect'
-import { pruneAuthTables } from './AuthStore.ts'
 import { dropBlobKeys } from './Blobs.ts'
 import type { Env } from './Env.ts'
 import { attempt, mustDecode } from './Http.ts'
+import { pruneAuthTables } from './PartnerAuth.ts'
 import { KEPT_VERSIONS } from './Store.ts'
 import { amountOf, hoursAgo, nowIso } from './Time.ts'
 

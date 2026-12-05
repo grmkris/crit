@@ -1,5 +1,5 @@
 /** Single Twitter/X-style coordination post card in the feed stream. */
-import type { Html } from 'effect/ui/html'
+import type { Html } from '@effect/ui/html'
 import type { FeedItemView } from '../../../src/Model.ts'
 import { AppMessage, type AppModel, relativeTime } from '../AppModel.ts'
 import { Avatar, Badge, Button } from '../ui/primitives.ts'

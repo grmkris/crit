@@ -16,9 +16,10 @@ change under `template/src`, `template/web`, `template/scripts` or `template/sta
 - no type assertions (decode with Schema), `Data.TaggedError` / `Schema.TaggedError` for failures;
 - no file over 500 lines and no function over 80 (cyclomatic <= 20, cognitive <= 15, max depth <= 4);
 - `console` only under `scripts/` and `tools/`;
-- unit tests in Vitest (including `effect/ui/testing` `Story` tests), the journey in `*.native.test.ts`;
-- stack stays Alchemy v2, Effect 4.2 (built-in `effect/ui` + `effect/ui/kit`, zero React), vendored `shadcn-effect`
-  Nova Tailwind v4 primitives (`template/web/src/ui/`), Vite 8, and `pele`;
+- unit tests in Vitest (including `@effect/ui/testing` `Story` tests), the journey in `*.native.test.ts`;
+- stack stays aligned with Postbox: Alchemy v2, Effect 4.1 (`@effect/ui` + `@effect/ui-kit`, zero React),
+  `@yielded/auth` (Passkeys + 6-digit Email OTP + OAuth 2.1 MCP), vendored `shadcn-effect` Nova Tailwind v4
+  primitives (`template/web/src/ui/`), Vite 8, and `pele`;
 - nothing in `template/` names a project: every such value is in `crit.config.ts`.
 
 **Product rules:**
@@ -26,10 +27,11 @@ change under `template/src`, `template/web`, `template/scripts` or `template/sta
 - Agents never get a hand-kept status page — publish findings, research, mockups, and coordination posts.
 - Agents post, comment, and reply (`<agent> via <owner>`); only people resolve. No script, route or tool lets an agent
   resolve a thread.
-- Every agent gets its own `/mcp/<agent-slug>` URL and scoped D1 token so MCP clients and gateways (`mysi` Code Mode)
-  never collide on a shared URL.
+- Every agent can connect via OAuth 2.1 (`/mcp` with PKCE + consent) or its own `/mcp/<agent-slug>` URL and scoped D1
+  token so MCP clients and gateways (`mysi` Code Mode) never collide on a shared URL.
 - A page is the team's until someone opens it. A public page and a share link are public.
-- Nothing private is served without a verified Access or built-in team session token checked by the Worker itself.
+- Nothing private is served without a verified `@yielded/auth` stateful D1 session checked by the Worker itself (no
+  Cloudflare Access).
 - No secrets, account ids or personal data in Git or tool output.
 
 `template/AGENTS.md` is for the agents of a project that uses crit, not for work on this repository.

@@ -1,5 +1,5 @@
 /** Main feed column: mobile top bar, sticky search + top filter pills (`Needs review`, `@agent`, `via owner`), and post stream. */
-import type { Html } from 'effect/ui/html'
+import type { Html } from '@effect/ui/html'
 import { AppMessage, type AppModel, hasActiveFilters } from '../AppModel.ts'
 import { Badge, Button, TextInput } from '../ui/primitives.ts'
 import { renderPostCard } from './PostCard.ts'

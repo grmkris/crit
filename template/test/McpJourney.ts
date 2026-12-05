@@ -65,7 +65,7 @@ const toolAt = async (url: string, token: string, name: string, args: unknown = 
 
 const handshake = async (to: Instance) => {
   const mcpUrl = `${to.url}/mcp`
-  // mysi gateway probe: 401 with Bearer challenge and 404 (never 302) on /.well-known/oauth-protected-resource.
+  // RFC 9728 OAuth 2.1 Protected Resource Metadata + Authorization Server discovery + Dynamic Client Registration
   const unauth = await postAt(mcpUrl, {
     jsonrpc: '2.0',
     id: 1,
@@ -74,7 +74,20 @@ const handshake = async (to: Instance) => {
   })
   expect(unauth.status).toBe(401)
   expect(unauth.headers.get('www-authenticate')).toContain('Bearer')
-  expect((await fetch(`${to.url}/.well-known/oauth-protected-resource`, { redirect: 'manual' })).status).toBe(404)
+  expect(unauth.headers.get('www-authenticate')).toContain('resource_metadata=')
+  const prm = await fetch(`${to.url}/.well-known/oauth-protected-resource/mcp`, { redirect: 'manual' })
+  expect(prm.status).toBe(200)
+  expect(await prm.text()).toContain(`${to.url}/mcp`)
+  const asMeta = await fetch(`${to.url}/.well-known/oauth-authorization-server`, { redirect: 'manual' })
+  expect(asMeta.status).toBe(200)
+  expect(await asMeta.text()).toContain(`${to.url}/oauth/mcp/register`)
+  const dcr = await fetch(`${to.url}/oauth/mcp/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ client_name: 'Native Test Client', redirect_uris: ['http://127.0.0.1:4199/callback'] }),
+  })
+  expect(dcr.status).toBe(201)
+  expect(await dcr.text()).toContain('client_id')
   expect((await postAt(mcpUrl, { jsonrpc: '2.0', id: 1, method: 'ping' }, 'wrong')).status).toBe(401)
   expect((await fetch(mcpUrl, { headers: { authorization: `Bearer ${to.token}` } })).status).toBe(405)
 

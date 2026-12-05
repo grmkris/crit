@@ -30,11 +30,10 @@ import {
   requireScope,
   revokeAgentToken,
 } from './AgentAuth.ts'
-import { deletePagePassword, upsertPagePassword } from './AuthStore.ts'
-import { hashPassword } from './BuiltinAuth.ts'
 import { commentApi } from './CommentApi.ts'
 import { randomLinkId, randomToken, tokenHash } from './Crypto.ts'
 import type { Env } from './Env.ts'
+import { clearPagePassword, upsertPagePassword } from './PartnerAuth.ts'
 import {
   feedFilterFromUrl,
   formatFeedMarkdown,
@@ -171,21 +170,15 @@ export const setPartnerPassword = Effect.fn('crit.api.setPassword')(function* (
   days: number | undefined,
 ) {
   if (Option.isNone(yield* pageOf(env.DB, slug))) return yield* refuse(404, 'page_not_found')
-  const salt = randomToken()
-  const hash = yield* attempt(() => hashPassword(salt, password))
   const expiresAt = yield* afterDays(days ?? amountOf(env.LINK_DAYS))
-  const row = yield* upsertPagePassword(env.DB, slug, salt, hash, expiresAt, yield* nowIso)
-  return {
-    hasPassword: Option.isSome(row),
-    version: Option.isSome(row) ? row.value.version : 0,
-    expiresAt: Option.isSome(row) ? row.value.expires_at : null,
-  }
+  const saved = yield* upsertPagePassword(env.DB, slug, password, expiresAt, yield* nowIso)
+  return { hasPassword: true, version: saved.version, expiresAt: saved.expiresAt }
 })
 
 /** Removes a per-page partner password (instantly invalidating every partner session for that page). */
 export const clearPartnerPassword = Effect.fn('crit.api.clearPassword')(function* (env: Env, slug: string) {
   if (Option.isNone(yield* pageOf(env.DB, slug))) return yield* refuse(404, 'page_not_found')
-  yield* deletePagePassword(env.DB, slug)
+  yield* clearPagePassword(env.DB, slug)
   return { hasPassword: false, version: 0, expiresAt: null }
 })
 

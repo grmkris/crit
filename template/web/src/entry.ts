@@ -1,6 +1,6 @@
 import './styles.css'
 import { Effect, Layer } from 'effect'
-import { BrowserHost } from 'effect/ui/html'
+import { BrowserHost } from '@effect/ui/html'
 import { App } from './App.ts'
 
 const root = document.getElementById('root')

@@ -78,5 +78,6 @@
   }
   body {
     font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-variant-numeric: tabular-nums;
   }
 }

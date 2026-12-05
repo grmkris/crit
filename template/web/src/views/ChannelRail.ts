@@ -1,5 +1,5 @@
 /** Left channels rail on desktop (`md+`) and slide-over channels drawer on mobile (`< md`). */
-import type { Html } from 'effect/ui/html'
+import type { Html } from '@effect/ui/html'
 import { AppMessage, type AppModel } from '../AppModel.ts'
 import { Button } from '../ui/primitives.ts'
 
@@ -25,24 +25,17 @@ const renderRailBody = (h: Html.H<AppMessage>, model: AppModel, showClose: boole
             model.me.name !== '' &&
             h.p.class('truncate text-xs text-muted-foreground').children(model.me.name),
         ),
-      h.div
-        .class('flex items-center gap-1.5')
-        .children(
-          model.me?.builtinAuth === true &&
-            h.form
-              .attr('method', 'post')
-              .attr('action', '/_crit/logout')
-              .children(
-                h.button
-                  .attr('type', 'submit')
-                  .class(
-                    'rounded-md border border-border px-2 py-1 text-[11px] text-muted-foreground hover:bg-muted cursor-pointer',
-                  )
-                  .children('Sign out'),
-              ),
-          showClose &&
-            Button(h, { variant: 'ghost', size: 'icon-xs', onPress: AppMessage.ClosedMobileNav() }).children('✕'),
-        ),
+      h.div.class('flex items-center gap-1.5').children(
+        model.me?.teamAuth === true &&
+          Button(h, {
+            variant: 'outline',
+            size: 'xs',
+            class: 'text-[11px] text-muted-foreground',
+            onPress: AppMessage.ClickedLogout(),
+          }).children('Sign out'),
+        showClose &&
+          Button(h, { variant: 'ghost', size: 'icon-xs', onPress: AppMessage.ClosedMobileNav() }).children('✕'),
+      ),
     ),
     Button(h, { variant: 'default', class: 'w-full mb-3', onPress: AppMessage.OpenedCompose() }).children('+ New post'),
     h.div
@@ -67,7 +60,7 @@ const renderRailBody = (h: Html.H<AppMessage>, model: AppModel, showClose: boole
         size: 'sm',
         class: 'w-full justify-start',
         onPress: AppMessage.OpenedMcp(),
-      }).children('⚡ MCP & Agent URLs'),
+      }).children('⚡ MCP & Passkeys'),
     ),
   )
 

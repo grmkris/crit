@@ -8,7 +8,8 @@ import { nameOf } from './Comments.ts'
 import { randomId, randomToken, tokenHash } from './Crypto.ts'
 import type { Env } from './Env.ts'
 import { attempt, mustDecode, refuse } from './Http.ts'
-import { AgentScope, type AgentTokenView } from './Model.ts'
+import { AgentScope, type AgentTokenView, type McpScope } from './Model.ts'
+import { verifyOAuthBearer } from './OAuth.ts'
 import { nowIso } from './Time.ts'
 
 const ALL_AGENT_SCOPES: ReadonlyArray<AgentScope> = ['read', 'post', 'comment', 'publish', 'share', 'admin']
@@ -76,7 +77,41 @@ const touchToken = (db: D1Database, id: string, now: string) =>
     Effect.ignore,
   )
 
-/** Authorizes a bearer token on `/api/*`, `/mcp`, or `/mcp/<agentSlug>`. */
+const mapOAuthScopes = (scopes: ReadonlySet<McpScope>): ReadonlySet<AgentScope> => {
+  const out = new Set<AgentScope>()
+  if (scopes.has('crit:read')) out.add('read')
+  if (scopes.has('crit:post')) {
+    out.add('post')
+    out.add('publish')
+  }
+  if (scopes.has('crit:comment')) out.add('comment')
+  if (scopes.has('crit:admin')) {
+    out.add('share')
+    out.add('admin')
+  }
+  return out
+}
+
+const authorizeOAuthAgent = Effect.fn('crit.agentAuth.oauth')(function* (
+  request: Request,
+  env: Env,
+  routeAgentSlug: string | undefined,
+) {
+  const oauth = yield* verifyOAuthBearer(request, env)
+  if (oauth === undefined) return undefined
+  const principal: AgentPrincipal = {
+    kind: 'agent',
+    tokenId: oauth.grantId,
+    agentSlug: routeAgentSlug,
+    agentName: routeAgentSlug ?? oauth.agentName,
+    ownerEmail: oauth.email,
+    ownerName: nameOf(env, oauth.email),
+    scopes: mapOAuthScopes(oauth.scopes),
+  }
+  return principal
+})
+
+/** Authorizes a bearer token on `/api/*`, `/mcp`, or `/mcp/<agentSlug>` (OAuth 2.1, per-agent token, or master token). */
 export const authorizeAgent = Effect.fn('crit.agentAuth.authorize')(function* (
   request: Request,
   env: Env,
@@ -102,21 +137,25 @@ export const authorizeAgent = Effect.fn('crit.agentAuth.authorize')(function* (
     }
   }
   const row = yield* tokenByHash(env.DB, givenHash)
-  if (Option.isNone(row)) return yield* refuse(401, 'unauthorized')
-  if (routeAgentSlug !== undefined && row.value.agent_slug !== routeAgentSlug) {
-    return yield* refuse(403, 'agent_mismatch', `Token belongs to /mcp/${row.value.agent_slug}`)
+  if (Option.isSome(row)) {
+    if (routeAgentSlug !== undefined && row.value.agent_slug !== routeAgentSlug) {
+      return yield* refuse(403, 'agent_mismatch', `Token belongs to /mcp/${row.value.agent_slug}`)
+    }
+    yield* touchToken(env.DB, row.value.id, yield* nowIso)
+    const principal: AgentPrincipal = {
+      kind: 'agent',
+      tokenId: row.value.id,
+      agentSlug: row.value.agent_slug,
+      agentName: row.value.agent_name,
+      ownerEmail: row.value.owner_email,
+      ownerName: row.value.owner_name,
+      scopes: new Set(parseScopes(row.value.scopes)),
+    }
+    return principal
   }
-  yield* touchToken(env.DB, row.value.id, yield* nowIso)
-  const principal: AgentPrincipal = {
-    kind: 'agent',
-    tokenId: row.value.id,
-    agentSlug: row.value.agent_slug,
-    agentName: row.value.agent_name,
-    ownerEmail: row.value.owner_email,
-    ownerName: row.value.owner_name,
-    scopes: new Set(parseScopes(row.value.scopes)),
-  }
-  return principal
+  const oauthPrincipal = yield* authorizeOAuthAgent(request, env, routeAgentSlug)
+  if (oauthPrincipal !== undefined) return oauthPrincipal
+  return yield* refuse(401, 'unauthorized')
 })
 
 export const requireScope = (principal: AgentPrincipal, scope: AgentScope) =>

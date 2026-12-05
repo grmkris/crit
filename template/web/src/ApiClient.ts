@@ -1,5 +1,6 @@
 /** Same-origin JSON client for `/_crit/api/*` and `/<slug>/_crit/comments`, decoded with Effect Schema. */
-import { Option, Schema } from 'effect'
+import { Data, Option, Schema } from 'effect'
+import { authCsrf } from '../../src/AuthContract.ts'
 import { CommentView, Reader } from '../../src/CommentModel.ts'
 import {
   AgentTokensResponse,
@@ -8,6 +9,7 @@ import {
   ErrorBody,
   FeedResponse,
   LinkResponse,
+  OAuthGrantsResponse,
   PageView,
   PasswordResponse,
   RevokeResponse,
@@ -22,9 +24,11 @@ export const MeView = Schema.Struct({
   origin: Schema.String,
   publicPages: Schema.Boolean,
   sharing: Schema.Boolean,
-  builtinAuth: Schema.Boolean,
+  teamAuth: Schema.Boolean,
 })
 export type MeView = typeof MeView.Type
+
+export class AuthRequiredError extends Data.TaggedError('AuthRequiredError')<{}> {}
 
 const PageCommentsPayload = Schema.Struct({
   reader: Reader,
@@ -37,8 +41,10 @@ const decodeError = Schema.decodeUnknownOption(ErrorBody)
 const requestJson = async <A>(url: string, schema: Schema.Decoder<A>, init?: RequestInit): Promise<A> => {
   const headers = new Headers(init?.headers)
   headers.set('accept', 'application/json')
+  headers.set(authCsrf.header, authCsrf.value)
   if (init?.body !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json')
   const response = await fetch(url, { credentials: 'same-origin', ...init, headers })
+  if (response.status === 401 && url.startsWith('/_crit/api/')) throw new AuthRequiredError()
   const text = await response.text()
   const parsed: unknown = text === '' ? undefined : JSON.parse(text)
   if (!response.ok) {
@@ -155,5 +161,24 @@ export const ApiClient = {
   revokeToken: (id: string) =>
     requestJson(`/_crit/api/tokens/${encodeURIComponent(id)}`, Schema.Struct({ revoked: Schema.Boolean }), {
       method: 'DELETE',
+    }),
+  listOAuthGrants: () => requestJson('/_crit/api/oauth/grants', OAuthGrantsResponse),
+  revokeOAuthGrant: (grantId: string) =>
+    requestJson(`/_crit/api/oauth/grants/${encodeURIComponent(grantId)}`, Schema.Struct({ revoked: Schema.Boolean }), {
+      method: 'DELETE',
+    }),
+  requestEmailCode: (email: string) =>
+    requestJson('/api/auth/email/request', Schema.Struct({ ok: Schema.Boolean }), {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+  verifyEmailCode: (email: string, code: string) =>
+    requestJson('/api/auth/email/verify', Schema.Struct({ ok: Schema.Boolean }), {
+      method: 'POST',
+      body: JSON.stringify({ email, code }),
+    }),
+  logout: () =>
+    requestJson('/api/auth/logout', Schema.Struct({ ok: Schema.Boolean }), {
+      method: 'POST',
     }),
 }

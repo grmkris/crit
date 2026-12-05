@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { Effect } from 'effect'
-import { Story } from 'effect/ui/testing'
+import { Story } from '@effect/ui/testing'
 import { App } from '../web/src/App.ts'
 import { AppMessage, handoffPromptOf, relativeTime } from '../web/src/AppModel.ts'
+import {
+  LoadOAuthGrantsCmd,
+  LoadPasskeysCmd,
+  RequestEmailCodeCmd,
+  VerifyEmailCodeCmd,
+} from '../web/src/AuthCommands.ts'
 import {
   AddCommentCmd,
   CopyTextCmd,
@@ -17,7 +23,7 @@ import {
 } from '../web/src/Commands.ts'
 import { emptyUrlState, formatUrlState, parseUrlState } from '../web/src/UrlState.ts'
 
-const sampleMe = (builtinAuth = false) => ({
+const sampleMe = (teamAuth = true) => ({
   email: 'kris@example.com',
   name: 'Kris',
   title: 'Crit Board',
@@ -25,20 +31,20 @@ const sampleMe = (builtinAuth = false) => ({
   origin: 'https://crit.example.com',
   publicPages: true,
   sharing: true,
-  builtinAuth,
+  teamAuth,
 })
 
 const bootStory = (channels: ReadonlyArray<string> = [], owners: ReadonlyArray<string> = []) =>
   Effect.gen(function* () {
     const story = yield* Story.make(App, {})
     story
-      .resolve(LoadMe, AppMessage.LoadedMe({ me: sampleMe(false) }))
+      .resolve(LoadMe, AppMessage.LoadedMe({ me: sampleMe(true) }))
       .resolve(LoadFeed, AppMessage.LoadedFeed({ items: [], channels: [...channels], agents: [], owners: [...owners] }))
     return story
   })
 
-describe('effect/ui crit coordination board', () => {
-  it('loads profile and feed on init, opens Viewer Shell, and copies agent handoff prompts', () => {
+describe('@effect/ui crit coordination board', () => {
+  it('loads profile and feed on init, opens Viewer Shell, and opens MCP/Auth settings modal', () => {
     Effect.gen(function* () {
       const story = yield* Story.make(App, {})
       expect(story.model.loading).toBe(true)
@@ -61,7 +67,11 @@ describe('effect/ui crit coordination board', () => {
       story
         .send(AppMessage.OpenedPost({ slug: 'auth-spike', openComments: true }))
         .expectExact(
-          SyncUrlCmd.make({ state: { ...emptyUrlState, post: 'auth-spike', comments: true }, replace: false }),
+          SyncUrlCmd.make({
+            state: { ...emptyUrlState, post: 'auth-spike', comments: true },
+            replace: false,
+            title: 'auth-spike · Crit Board',
+          }),
           LoadComments.make({ slug: 'auth-spike' }),
         )
         .resolve(SyncUrlCmd, AppMessage.ClearedFeedback())
@@ -83,8 +93,10 @@ describe('effect/ui crit coordination board', () => {
 
       story
         .send(AppMessage.OpenedMcp())
-        .expectExact(LoadTokens.make({}))
+        .expectExact(LoadTokens.make({}), LoadOAuthGrantsCmd.make({}), LoadPasskeysCmd.make({}))
         .resolve(LoadTokens, AppMessage.LoadedTokens({ tokens: [] }))
+        .resolve(LoadOAuthGrantsCmd, AppMessage.LoadedGrants({ grants: [] }))
+        .resolve(LoadPasskeysCmd, AppMessage.LoadedPasskeys({ passkeys: [] }))
       expect(story.model.mcpOpen).toBe(true)
 
       story.send(AppMessage.PressedShortcut({ key: 'Escape' }))
@@ -93,9 +105,39 @@ describe('effect/ui crit coordination board', () => {
 
       story
         .send(AppMessage.PressedShortcut({ key: 'Escape' }))
-        .expectExact(SyncUrlCmd.make({ state: emptyUrlState, replace: false }))
+        .expectExact(SyncUrlCmd.make({ state: emptyUrlState, replace: false, title: 'Crit Board' }))
         .resolve(SyncUrlCmd, AppMessage.ClearedFeedback())
       expect(story.model.activeSlug).toBeNull()
+    }).pipe(Effect.scoped, Effect.runSync)
+  })
+
+  it('transitions to LoginView on 401 and reloads after 6-digit email OTP sign-in', () => {
+    Effect.gen(function* () {
+      const story = yield* Story.make(App, {})
+      story.resolve(LoadMe, AppMessage.RequiredAuth()).resolve(LoadFeed, AppMessage.RequiredAuth())
+      expect(story.model.authRequired).toBe(true)
+      expect(story.model.loading).toBe(false)
+
+      story
+        .send(AppMessage.ChangedLoginField({ field: 'email', value: 'kris@example.com' }))
+        .send(AppMessage.SubmittedEmailRequest())
+        .expectExact(RequestEmailCodeCmd.make({ email: 'kris@example.com' }))
+        .resolve(RequestEmailCodeCmd, AppMessage.SentEmailCode())
+      expect(story.model.loginCodeSent).toBe(true)
+
+      story
+        .send(AppMessage.ChangedLoginField({ field: 'code', value: '123456' }))
+        .send(AppMessage.SubmittedEmailVerify())
+        .expectExact(VerifyEmailCodeCmd.make({ email: 'kris@example.com', code: '123456' }))
+        .resolve(VerifyEmailCodeCmd, AppMessage.SignedIn())
+        .expectExact(
+          LoadMe.make({}),
+          LoadFeed.make({ channel: null, agent: null, owner: null, needsReview: false, q: '' }),
+        )
+        .resolve(LoadMe, AppMessage.LoadedMe({ me: sampleMe(true) }))
+        .resolve(LoadFeed, AppMessage.LoadedFeed({ items: [], channels: [], agents: [], owners: [] }))
+      expect(story.model.authRequired).toBe(false)
+      expect(story.model.me?.email).toBe('kris@example.com')
     }).pipe(Effect.scoped, Effect.runSync)
   })
 
@@ -120,7 +162,11 @@ describe('effect/ui crit coordination board', () => {
           }),
         )
         .expectExact(
-          SyncUrlCmd.make({ state: { ...emptyUrlState, post: 'review-loop', comments: true }, replace: true }),
+          SyncUrlCmd.make({
+            state: { ...emptyUrlState, post: 'review-loop', comments: true },
+            replace: true,
+            title: 'review-loop · Crit Board',
+          }),
           LoadComments.make({ slug: 'review-loop' }),
         )
         .resolve(SyncUrlCmd, AppMessage.ClearedFeedback())
@@ -179,7 +225,7 @@ describe('effect/ui crit coordination board', () => {
       story
         .send(AppMessage.SelectedChannel({ channel: 'kris.gg' }))
         .expectExact(
-          SyncUrlCmd.make({ state: filtered, replace: false }),
+          SyncUrlCmd.make({ state: filtered, replace: false, title: 'Crit Board' }),
           LoadFeed.make({ channel: 'kris.gg', agent: null, owner: null, needsReview: false, q: '' }),
         )
         .resolve(SyncUrlCmd, AppMessage.ClearedFeedback())
@@ -188,7 +234,11 @@ describe('effect/ui crit coordination board', () => {
       story
         .send(AppMessage.OpenedPost({ slug: 'kris-gg-lab', openComments: false }))
         .expectExact(
-          SyncUrlCmd.make({ state: { ...filtered, post: 'kris-gg-lab' }, replace: false }),
+          SyncUrlCmd.make({
+            state: { ...filtered, post: 'kris-gg-lab' },
+            replace: false,
+            title: 'kris-gg-lab · Crit Board',
+          }),
           LoadComments.make({ slug: 'kris-gg-lab' }),
         )
         .resolve(SyncUrlCmd, AppMessage.ClearedFeedback())
@@ -223,7 +273,7 @@ describe('effect/ui crit coordination board', () => {
       story
         .resolve(ScheduleSearchCmd, AppMessage.DebouncedSearchReady({ query: 'auth' }))
         .expectExact(
-          SyncUrlCmd.make({ state: { ...emptyUrlState, q: 'auth' }, replace: true }),
+          SyncUrlCmd.make({ state: { ...emptyUrlState, q: 'auth' }, replace: true, title: 'Crit Board' }),
           LoadFeed.make({ channel: null, agent: null, owner: null, needsReview: false, q: 'auth' }),
         )
         .resolve(SyncUrlCmd, AppMessage.ClearedFeedback())

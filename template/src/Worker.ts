@@ -1,36 +1,28 @@
 /**
- * crit's Worker: one address for everything, routed by path (stack.ts deploys it once).
- *
- * | Path                                   | Who                                   | Guard                                 |
- * | -------------------------------------- | ------------------------------------- | ------------------------------------- |
- * | `/`, `/<slug>/…`                       | the team: the index and every page    | Cloudflare Access, and its token here |
- * | `/<slug>/_crit/comments`               | members' comments                     | the same                              |
- * | `/_crit/pages/<slug>/…`                | the index's buttons (Team.ts)         | the same, and the request's origin    |
- * | `/p/<slug>/…`                          | anyone: public pages                  | the page is `public`                  |
- * | `/s/<token>/<slug>/…`                  | anyone with the link                  | the link's token                      |
- * | `/api/*`, `/mcp`                       | agents (Api.ts, Mcp.ts)               | the publish token                     |
- * | `/lib/*`                               | everyone                              | none                                  |
- *
- * Cloudflare Access stands in front of the private paths and lets the others through (stack.ts declares both). The
- * Worker does not rely on that: a private path answers only to a request whose Access token it has checked itself
- * (Access.ts), so an address Access does not cover, or a bypass set too wide, opens nothing. A site without Access
- * has no team side at all: its private paths are "not here".
+ * Cloudflare Worker entrypoint:
+ * - `/api/auth/*`: `@yielded/auth` stateful D1 sessions, WebAuthn Passkeys, and 6-digit Email OTP
+ * - `/.well-known/oauth-*`, `/oauth/mcp/*`: `@yielded/auth` OAuth 2.1 Authorization Server for MCP
+ * - `/api/*`: agents' publish, feed, post, comment, share, and token API
+ * - `/mcp` & `/mcp/<agent>`: stateless Streamable HTTP MCP server (OAuth 2.1 + per-agent Bearer)
+ * - `/lib/*`: public review assets (`/lib/base.css`, `/lib/pele.js`, `/lib/diagrams.js`, `/lib/comments.js`)
+ * - `/p/<slug>/*` & `/s/<token>/<slug>/*`: public pages & share links
+ * - `/`, `/login/mcp`, `/_crit/assets/*`: `@effect/ui` SPA shell (renders LoginView when signed out)
+ * - `/_crit/api/*` & `/<slug>/*`: private team board API & pages guarded by `@yielded/auth` (or partner password on `/<slug>/`)
  */
-import { DateTime, Effect, Option } from 'effect'
-import { admittedEmail } from './Access.ts'
+import { Effect, Option } from 'effect'
 import { api } from './Api.ts'
-import { authRoute, partnerGatePage } from './AuthRoutes.ts'
-import { activePagePassword } from './AuthStore.ts'
-import { partnerSessionOf, teamSessionEmail } from './BuiltinAuth.ts'
+import { handleAuth, verifyHumanSession } from './Auth.ts'
 import { comments, commentsRest, guestOf, memberOf, nameOf } from './Comments.ts'
 import { tokenHash } from './Crypto.ts'
-import { type Env, hasBuiltinAuth, hasTeam } from './Env.ts'
+import { type Env, hasTeam } from './Env.ts'
 import { type Address, addressOf, publicAddressOf, sharedAddressOf } from './Files.ts'
 import { escapeHtml } from './Html.ts'
-import { attempt, guardHeaders, notFound, problem, text } from './Http.ts'
+import { attempt, guardHeaders, notFound, problem, refuse, text } from './Http.ts'
 import { libFile } from './Lib.ts'
 import { mcp, mcpAgentOf } from './Mcp.ts'
 import type { PageView } from './Model.ts'
+import { handleOAuth, isOAuthPath } from './OAuth.ts'
+import { activePagePassword, handlePartnerPasswordPost, partnerGatePage, verifyPartnerCookie } from './PartnerAuth.ts'
 import { servePage } from './Serve.ts'
 import { indexPage, notHere, notice } from './Shell.ts'
 import { listedPages, pageOf, sharedPage, viewOf } from './Store.ts'
@@ -40,7 +32,14 @@ import { teamApi } from './TeamApi.ts'
 
 const reading = (request: Request) => request.method === 'GET' || request.method === 'HEAD'
 
-/** A visitor's page (public, or by a share link): its files, and its comments under `…/_crit/comments`. */
+/** Private answers are for this origin's own pages only: no other site may embed or read them. */
+const privately = (response: Response): Response => {
+  const headers = new Headers(response.headers)
+  headers.set('cross-origin-resource-policy', 'same-origin')
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+}
+
+/** A visitor's page (public, share link, or partner password): its files, and comments under `…/_crit/comments`. */
 const visitorPage = Effect.fn('crit.visitor')(function* (
   request: Request,
   env: Env,
@@ -61,7 +60,6 @@ const visitorPage = Effect.fn('crit.visitor')(function* (
 const shared = Effect.fn('crit.shared')(function* (request: Request, env: Env, url: URL) {
   const where = sharedAddressOf(url.pathname)
   if (where === undefined || env.OUTSIDERS === 'none') return notHere()
-  // The token opens exactly one page: a wrong, revoked or other page's token is the same "not here".
   const hash = yield* attempt(() => tokenHash(where.token))
   const page = yield* sharedPage(env.DB, hash, where.address.slug)
   if (Option.isNone(page)) return notHere()
@@ -73,14 +71,13 @@ const published = Effect.fn('crit.public')(function* (request: Request, env: Env
   const address = publicAddressOf(url.pathname)
   if (address === undefined || env.PUBLIC_PAGES !== 'on') return notHere()
   const page = yield* pageOf(env.DB, address.slug)
-  // A page the team has not opened is the same "not here" as a page that does not exist.
   if (Option.isNone(page) || page.value.visibility !== 'public') return notHere()
   const view = viewOf(page.value)
   return yield* visitorPage(request, env, url, view, address, `/p/${view.slug}/`, `public:${view.slug}`)
 })
 
-/** Serves the Effect UI SPA shell on `/` (injecting the site's configured title), falling back to SSR indexPage. */
-const serveFeedApp = Effect.fn('crit.team.app')(function* (request: Request, env: Env, url: URL) {
+/** Serves the `@effect/ui` SPA shell (with site title injected), falling back to SSR indexPage when ASSETS is absent. */
+const serveSpaShell = Effect.fn('crit.spa.shell')(function* (request: Request, env: Env, url: URL) {
   if (!reading(request)) return text('Method not allowed.', 405)
   if (env.ASSETS !== undefined) {
     const indexReq = new Request(new URL('/index.html', url.origin), { method: request.method })
@@ -102,22 +99,26 @@ const serveFeedApp = Effect.fn('crit.team.app')(function* (request: Request, env
   return indexPage(env.TITLE, env.LEAD, pages, {
     publicPages: env.PUBLIC_PAGES === 'on',
     sharing: env.OUTSIDERS !== 'none',
-    builtinAuth: hasBuiltinAuth(env),
+    builtinAuth: hasTeam(env),
     activeTag: url.searchParams.get('tag')?.trim().toLowerCase() || undefined,
   })
 })
 
-/** The team side, for the member whose Access token was checked. */
+const serveSpaAsset = Effect.fn('crit.spa.asset')(function* (request: Request, env: Env) {
+  if (env.ASSETS === undefined || !reading(request)) return notFound()
+  const res = yield* attempt(() => env.ASSETS?.fetch(request) ?? Promise.resolve(notFound()))
+  if (res.status !== 200) return res
+  const headers = new Headers(res.headers)
+  for (const [k, v] of Object.entries(guardHeaders)) headers.set(k, v)
+  return new Response(res.body, { status: res.status, headers })
+})
+
+/** Signed-in team routes: `/_crit/api/*`, legacy team controls, and `/<slug>/*` pages + comments. */
 const team = Effect.fn('crit.team')(function* (request: Request, env: Env, url: URL, email: string) {
   const apiRoute = teamApi(request, env, url, email)
   if (apiRoute !== undefined) return yield* apiRoute
   const control = teamControl(request, env, url, nameOf(env, email))
   if (control !== undefined) return yield* control
-  if (url.pathname.startsWith('/_crit/assets/') && env.ASSETS !== undefined) {
-    if (!reading(request)) return text('Method not allowed.', 405)
-    return yield* attempt(() => env.ASSETS?.fetch(request) ?? Promise.resolve(notFound()))
-  }
-  if (url.pathname === '/') return yield* serveFeedApp(request, env, url)
   const address = addressOf(url.pathname)
   if (address === undefined) return notHere()
   const page = yield* pageOf(env.DB, address.slug)
@@ -130,40 +131,22 @@ const team = Effect.fn('crit.team')(function* (request: Request, env: Env, url: 
   return yield* servePage(request, env, viewOf(page.value), address, `/${address.slug}/`)
 })
 
-/** Private answers are for this origin's own pages only: no other site may embed or read them. */
-const privately = (response: Response): Response => {
-  const headers = new Headers(response.headers)
-  headers.set('cross-origin-resource-policy', 'same-origin')
-  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
-}
-
-const redirectToLogin = (url: URL): Response =>
-  new Response(null, {
-    status: 302,
-    headers: {
-      ...guardHeaders,
-      location: `/_crit/login?next=${encodeURIComponent(`${url.pathname}${url.search}`)}`,
-      'cache-control': 'no-store',
-    },
-  })
-
-/** Tier 2: per-page partner password access right at `/<slug>/...` when a non-team visitor opens a passworded page. */
-const partnerAccess = Effect.fn('crit.partner')(function* (request: Request, env: Env, url: URL, now: number) {
+/** Per-page partner password access at `/<slug>/*` when a visitor is not signed in as team. */
+const partnerAccess = Effect.fn('crit.partner')(function* (request: Request, env: Env, url: URL) {
   const address = addressOf(url.pathname)
   if (address === undefined) return Option.none<Response>()
   const pw = yield* activePagePassword(env.DB, address.slug)
   if (Option.isNone(pw)) return Option.none<Response>()
   const page = yield* pageOf(env.DB, address.slug)
   if (Option.isNone(page)) return Option.none<Response>()
-  const session = yield* attempt(() => partnerSessionOf(request, env, address.slug, pw.value.version, now))
-  if (Option.isSome(session)) {
-    const view = viewOf(page.value)
+  const partner = yield* verifyPartnerCookie(request, env, address.slug, pw.value.version)
+  if (Option.isSome(partner)) {
     return Option.some(
       yield* visitorPage(
         request,
         env,
         url,
-        view,
+        viewOf(page.value),
         address,
         `/${address.slug}/`,
         `pass:${address.slug}:${pw.value.version}`,
@@ -174,42 +157,49 @@ const partnerAccess = Effect.fn('crit.partner')(function* (request: Request, env
   if (rest !== undefined || !reading(request)) {
     return Option.some(notice(401, 'Password required', 'Enter the partner password to open this page.'))
   }
-  return Option.some(partnerGatePage(env.TITLE, page.value.title, address.slug))
+  return Option.some(partnerGatePage(env.TITLE, address.slug, page.value.title))
 })
 
+const redirectToSignIn = (url: URL): Response =>
+  new Response(null, {
+    status: 302,
+    headers: {
+      ...guardHeaders,
+      location: `/?next=${encodeURIComponent(`${url.pathname}${url.search}`)}`,
+      'cache-control': 'no-store',
+    },
+  })
+
 const guarded = Effect.fn('crit.guarded')(function* (request: Request, env: Env, url: URL) {
-  // No Access on this site: there is no team side, and nothing private to find.
   if (!hasTeam(env)) return notHere()
-  const now = DateTime.toEpochMillis(yield* DateTime.now) / 1000
-  if (hasBuiltinAuth(env)) {
-    const email = yield* attempt(() => teamSessionEmail(request, env, now))
-    if (Option.isSome(email)) return privately(yield* team(request, env, url, email.value))
-    const partner = yield* partnerAccess(request, env, url, now)
-    if (Option.isSome(partner)) return privately(partner.value)
-    if (reading(request)) return privately(redirectToLogin(url))
-    return privately(notice(403, 'Sign-in required', 'This page opens only through the team sign-in.'))
-  }
-  const email = yield* attempt(() => admittedEmail(request, env, now))
-  if (Option.isNone(email)) {
-    return privately(notice(403, 'Sign-in required', 'This page opens only through the team sign-in.'))
-  }
-  return privately(yield* team(request, env, url, email.value))
+  const path = url.pathname
+  if (path.startsWith('/_crit/assets/')) return yield* serveSpaAsset(request, env)
+  if (path === '/' || path === '/login/mcp') return privately(yield* serveSpaShell(request, env, url))
+  const session = yield* verifyHumanSession(request, env)
+  if (session !== undefined) return privately(yield* team(request, env, url, session.email))
+  if (path.startsWith('/_crit/api/')) return yield* refuse(401, 'unauthorized')
+  const partner = yield* partnerAccess(request, env, url)
+  if (Option.isSome(partner)) return privately(partner.value)
+  const acceptsHtml = (request.headers.get('accept') ?? '').includes('text/html')
+  if (reading(request) && acceptsHtml) return privately(redirectToSignIn(url))
+  return privately(notice(403, 'Sign-in required', 'This page opens only through the team sign-in.'))
 })
 
 const route = Effect.fn('crit.route')(function* (request: Request, env: Env) {
   const url = new URL(request.url)
   const path = url.pathname
+  if (isOAuthPath(path)) return yield* handleOAuth(request, env)
+  if (path.startsWith('/api/auth/')) return privately(yield* handleAuth(request, env))
   if (path.startsWith('/api/')) return yield* api(request, env, url)
   const mcpRoute = mcpAgentOf(path)
   if (mcpRoute !== undefined) return yield* mcp(request, env, url, mcpRoute.agentSlug)
-  // Explicit 404 (never a 302 login redirect) so MCP gateways like mysi cleanly select Bearer API-key auth.
-  if (path.startsWith('/.well-known/')) return notFound()
   if (path.startsWith('/lib/')) return (reading(request) ? libFile(request, path) : undefined) ?? notHere()
   if (path.startsWith('/s/')) return yield* shared(request, env, url)
   if (path.startsWith('/p/')) return yield* published(request, env, url)
-  const auth = authRoute(request, env, url)
-  if (auth !== undefined) return privately(yield* auth)
-  // `/p` and `/s` alone are nobody's page: Access's open paths begin one segment further in.
+  const partnerPost = /^\/_crit\/auth\/page\/([a-z0-9_][a-z0-9_-]{0,79})$/u.exec(path)
+  if (partnerPost !== null && request.method === 'POST') {
+    return privately(yield* handlePartnerPasswordPost(request, env, url, partnerPost[1] ?? ''))
+  }
   if (path === '/p' || path === '/s') return notHere()
   return yield* guarded(request, env, url)
 })

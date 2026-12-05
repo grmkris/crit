@@ -3,8 +3,8 @@
  * Adapted from shadcn-labs/shadcn-effect (MIT). Zero React.
  */
 import { cva, type VariantProps } from 'class-variance-authority'
-import type { Html } from 'effect/ui/html'
-import { Button as ButtonPrimitive, type ButtonElement, type ButtonProps } from 'effect/ui/kit'
+import type { Html } from '@effect/ui/html'
+import { Button as ButtonPrimitive, type ButtonElement, type ButtonProps } from '@effect/ui-kit'
 import { cn } from './utils.ts'
 
 const buttonVariants = cva(

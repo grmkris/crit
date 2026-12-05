@@ -9,6 +9,7 @@ import type { Env } from './Env.ts'
 import { guardHeaders, json, problem, type Refused, type Unavailable } from './Http.ts'
 import { tools } from './McpTools.ts'
 import { AgentSlug } from './Model.ts'
+import { wwwAuthenticateHeader } from './OAuth.ts'
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const fallbackVersion = '2025-06-18'
@@ -98,11 +99,11 @@ export const mcpAgentOf = (
   return Schema.is(AgentSlug)(slug) ? { matched: true, agentSlug: slug } : undefined
 }
 
-const unauthorizedWithChallenge = (refusal: Refused): Response => {
+const unauthorizedWithChallenge = (origin: string, refusal: Refused): Response => {
   const base = problem(refusal)
   if (refusal.status !== 401) return base
   const headers = new Headers(base.headers)
-  headers.set('www-authenticate', 'Bearer realm="crit"')
+  headers.set('www-authenticate', wwwAuthenticateHeader(origin))
   return new Response(base.body, { status: base.status, headers })
 }
 
@@ -126,5 +127,5 @@ export const mcp = Effect.fn('crit.mcp')(function* (request: Request, env: Env, 
     if (message.method === 'tools/call')
       return result(message.id, yield* call(env, url.origin, message.params, principal))
     return failure(message.id, -32_601, 'Method not found')
-  }).pipe(Effect.catchTag('Refused', (refusal) => Effect.succeed(unauthorizedWithChallenge(refusal))))
+  }).pipe(Effect.catchTag('Refused', (refusal) => Effect.succeed(unauthorizedWithChallenge(url.origin, refusal))))
 })

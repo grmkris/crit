@@ -6,10 +6,12 @@ import { Effect, Schema } from 'effect'
 import { listAgentTokens, mintAgentToken, revokeAgentToken } from './AgentAuth.ts'
 import { changeVisibility, clearPartnerPassword, keepPage, makeLink, revoke, setPartnerPassword } from './Api.ts'
 import { nameOf } from './Comments.ts'
-import { type Env, hasBuiltinAuth } from './Env.ts'
+import { type Env, hasTeam } from './Env.ts'
 import { feedFilterFromUrl, publishBoardPost, readFeed, readPageDetail } from './Feed.ts'
 import { bodyOf, json, refuse } from './Http.ts'
 import { BoardPostRequest, CreateAgentTokenRequest, LinkRequest, PasswordRequest, VisibilityRequest } from './Model.ts'
+import { revokeOAuthGrant } from './OAuth.ts'
+import { listOAuthGrants } from './OAuthStore.ts'
 import { removePage } from './Store.ts'
 import { fromHere } from './Team.ts'
 import { nowIso } from './Time.ts'
@@ -104,6 +106,21 @@ const handleTokens = Effect.fn('crit.teamApi.tokens')(function* (
   return yield* refuse(405, 'method_not_allowed')
 })
 
+const handleOAuthGrants = Effect.fn('crit.team.oauthGrants')(function* (
+  request: Request,
+  env: Env,
+  url: URL,
+  id: string | undefined,
+) {
+  if (request.method === 'GET' && id === undefined) return json({ grants: yield* listOAuthGrants(env.DB) })
+  if (request.method === 'DELETE' && id !== undefined) {
+    yield* fromHere(request, url)
+    yield* revokeOAuthGrant(env, url.origin, decodeURIComponent(id))
+    return json({ revoked: true })
+  }
+  return yield* refuse(405, 'method_not_allowed')
+})
+
 /** Handles `/_crit/api/*` for a signed-in member, or returns `undefined` when the path is not a team API route. */
 export const teamApi = (request: Request, env: Env, url: URL, email: string) => {
   if (!url.pathname.startsWith('/_crit/api/')) return undefined
@@ -119,22 +136,21 @@ export const teamApi = (request: Request, env: Env, url: URL, email: string) => 
         origin: url.origin,
         publicPages: env.PUBLIC_PAGES === 'on',
         sharing: env.OUTSIDERS !== 'none',
-        builtinAuth: hasBuiltinAuth(env),
+        teamAuth: hasTeam(env),
       })
     }
+    const grantMatch = /^\/oauth\/grants(?:\/([^/]+))?$/u.exec(rest)
+    if (grantMatch !== null) return yield* handleOAuthGrants(request, env, url, grantMatch[1])
     if (rest === '/feed' && request.method === 'GET') {
       return json(yield* readFeed(env, feedFilterFromUrl(url), false))
     }
     if (rest === '/posts' && request.method === 'POST') {
       yield* fromHere(request, url)
       const input = yield* bodyOf(request, decodePost, 'invalid_post')
-      const made = yield* publishBoardPost(env, input, undefined, member)
-      return json(made, 201)
+      return json(yield* publishBoardPost(env, input, undefined, member), 201)
     }
     const tokenMatch = /^\/tokens(?:\/([0-9a-f-]{36}))?$/u.exec(rest)
-    if (tokenMatch !== null) {
-      return yield* handleTokens(request, env, url, email, member, tokenMatch[1])
-    }
+    if (tokenMatch !== null) return yield* handleTokens(request, env, url, email, member, tokenMatch[1])
     const pageMatch =
       /^\/pages\/([a-z0-9_][a-z0-9_-]{0,79})(\/visibility|\/keep|\/links|\/links\/revoke|\/password|\/password\/clear)?$/u.exec(
         rest,

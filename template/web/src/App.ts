@@ -1,8 +1,26 @@
-/** Root `effect/ui` crit coordination board & click-to-expand Viewer Shell application (zero React). */
-import { Effect, Option, Queue, Schema, Stream } from 'effect'
-import { Subscription } from 'effect/ui'
-import { Html } from 'effect/ui/html'
-import { AppMessage, AppModel, handoffPromptOf, initialModel, urlStateOf } from './AppModel.ts'
+/** Root `@effect/ui` crit coordination board, `@yielded/auth` LoginView, and click-to-expand Viewer Shell. */
+import { Html } from '@effect/ui/html'
+import {
+  agentFieldPatch,
+  composePatch,
+  feedFiltersEqual,
+  parseCsv,
+  reloadFeed,
+  shortcutSubscription,
+  syncUrl,
+} from './AppHelpers.ts'
+import { AppMessage, AppModel, handoffPromptOf, initialModel } from './AppModel.ts'
+import {
+  EnrollPasskeyCmd,
+  LoadOAuthGrantsCmd,
+  LoadPasskeysCmd,
+  LogoutCmd,
+  RemovePasskeyCmd,
+  RequestEmailCodeCmd,
+  RevokeOAuthGrantCmd,
+  SignInPasskeyCmd,
+  VerifyEmailCodeCmd,
+} from './AuthCommands.ts'
 import {
   AddCommentCmd,
   ApplyComposeFormatCmd,
@@ -12,7 +30,6 @@ import {
   CreateShareLinkCmd,
   DeleteCommentCmd,
   LoadComments,
-  LoadFeed,
   LoadMe,
   LoadTokens,
   MintTokenCmd,
@@ -25,158 +42,15 @@ import {
   SetKeepCmd,
   SetPasswordCmd,
   SetVisibilityCmd,
-  SyncUrlCmd,
   TriggerAttachPickerCmd,
 } from './Commands.ts'
-import { bindComposeFileEvents } from './ComposeFiles.ts'
+import { readLocationUrlState } from './UrlState.ts'
 import { renderChannelRail, renderMobileChannelDrawer } from './views/ChannelRail.ts'
 import { renderComposeModal } from './views/ComposeEditor.ts'
 import { renderFeedbackBanner, renderFeedMain } from './views/FeedMain.ts'
+import { renderLoginView } from './views/LoginView.ts'
 import { renderMcpModal, renderShareLinkModal } from './views/Modals.ts'
 import { renderViewerShell } from './views/ViewerShell.ts'
-import { readLocationUrlState, type UrlState } from './UrlState.ts'
-
-const isTypingTarget = (target: EventTarget | null): boolean => {
-  if (!(target instanceof HTMLElement)) return false
-  const tag = target.tagName.toLowerCase()
-  return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable
-}
-
-const FrameSelectAnchor = Schema.Struct({
-  type: Schema.Literal('crit:select-anchor'),
-  slug: Schema.String,
-  anchor: Schema.String,
-  anchorText: Schema.String,
-})
-const decodeFrameSelectAnchor = Schema.decodeUnknownOption(FrameSelectAnchor)
-
-const tryInputShortcut = (ev: KeyboardEvent, queue: Queue.Enqueue<AppMessage>): boolean => {
-  if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') {
-    if (ev.target instanceof HTMLTextAreaElement && ev.target.id === 'crit-comment-input') {
-      ev.preventDefault()
-      Queue.offerUnsafe(queue, AppMessage.SubmittedComment())
-    }
-    return true
-  }
-  if (ev.key === 'Enter' && ev.target instanceof HTMLInputElement && ev.target.id === 'feed-search') {
-    ev.preventDefault()
-    Queue.offerUnsafe(queue, AppMessage.SubmittedSearch())
-    return true
-  }
-  return false
-}
-
-const focusSearchInput = (): void => {
-  const input = document.getElementById('feed-search')
-  if (input instanceof HTMLInputElement) input.focus()
-}
-
-const makeKeyHandler =
-  (queue: Queue.Enqueue<AppMessage>) =>
-  (ev: KeyboardEvent): void => {
-    if (tryInputShortcut(ev, queue)) return
-    if (ev.metaKey || ev.ctrlKey || ev.altKey) return
-    if (ev.key === 'Escape') {
-      Queue.offerUnsafe(queue, AppMessage.PressedShortcut({ key: 'Escape' }))
-      return
-    }
-    if (isTypingTarget(ev.target)) return
-    if (ev.key === '/') {
-      ev.preventDefault()
-      focusSearchInput()
-      Queue.offerUnsafe(queue, AppMessage.PressedShortcut({ key: '/' }))
-    } else if (ev.key === 'n') {
-      ev.preventDefault()
-      Queue.offerUnsafe(queue, AppMessage.PressedShortcut({ key: 'n' }))
-    }
-  }
-
-const makePopHandler = (queue: Queue.Enqueue<AppMessage>) => (): void => {
-  Queue.offerUnsafe(queue, AppMessage.SyncedFromUrl({ state: readLocationUrlState() }))
-}
-
-const makeMessageHandler =
-  (queue: Queue.Enqueue<AppMessage>) =>
-  (ev: MessageEvent): void => {
-    if (ev.origin !== window.location.origin) return
-    const parsed = Option.getOrUndefined(decodeFrameSelectAnchor(ev.data))
-    if (parsed === undefined) return
-    Queue.offerUnsafe(
-      queue,
-      AppMessage.SelectedAnchorFromPage({
-        slug: parsed.slug,
-        anchor: parsed.anchor,
-        anchorText: parsed.anchorText,
-      }),
-    )
-    window.requestAnimationFrame(() => {
-      const box = document.getElementById('crit-comment-input')
-      if (box instanceof HTMLTextAreaElement) box.focus()
-    })
-  }
-
-const shortcutSubscription = () =>
-  Subscription.make(
-    'crit-shortcuts',
-    Stream.callback<AppMessage>((queue) =>
-      Effect.acquireRelease(
-        Effect.sync(() => {
-          const onKey = makeKeyHandler(queue)
-          const onPop = makePopHandler(queue)
-          const onMessage = makeMessageHandler(queue)
-          const unbindFiles = bindComposeFileEvents(queue)
-          window.addEventListener('keydown', onKey)
-          window.addEventListener('popstate', onPop)
-          window.addEventListener('message', onMessage)
-          return { onKey, onPop, onMessage, unbindFiles }
-        }),
-        ({ onKey, onPop, onMessage, unbindFiles }) =>
-          Effect.sync(() => {
-            window.removeEventListener('keydown', onKey)
-            window.removeEventListener('popstate', onPop)
-            window.removeEventListener('message', onMessage)
-            unbindFiles()
-          }),
-      ),
-    ),
-  )
-
-const syncUrl = (model: AppModel, replace = false) => SyncUrlCmd.make({ state: urlStateOf(model), replace })
-
-const feedFiltersEqual = (model: AppModel, url: UrlState): boolean =>
-  model.needsReviewOnly === url.review &&
-  model.channelFilter === url.channel &&
-  model.agentFilter === url.agent &&
-  model.ownerFilter === url.owner &&
-  model.searchQuery.trim() === url.q.trim()
-
-const reloadFeed = (model: AppModel) =>
-  LoadFeed.make({
-    channel: model.channelFilter,
-    agent: model.agentFilter,
-    owner: model.ownerFilter,
-    needsReview: model.needsReviewOnly,
-    q: model.searchQuery,
-  })
-
-const parseCsv = (raw: string): ReadonlyArray<string> =>
-  raw
-    .split(',')
-    .map((part) => part.trim())
-    .filter((part) => part !== '')
-
-const composePatch = (field: 'title' | 'channel' | 'refs' | 'body', value: string): Partial<AppModel> => ({
-  ...(field === 'title' ? { composeTitle: value } : {}),
-  ...(field === 'channel' ? { composeChannel: value } : {}),
-  ...(field === 'refs' ? { composeRefs: value } : {}),
-  ...(field === 'body' ? { composeBody: value } : {}),
-})
-
-const agentFieldPatch = (field: 'slug' | 'name' | 'owner', value: string): Partial<AppModel> => ({
-  ...(field === 'slug' ? { newAgentSlug: value } : {}),
-  ...(field === 'name' ? { newAgentName: value } : {}),
-  ...(field === 'owner' ? { newAgentOwner: value } : {}),
-})
 
 export const App = Html.component({
   name: 'CritBoardApp',
@@ -194,10 +68,41 @@ export const App = Html.component({
     return $.set(base).run(...cmds)
   },
 
-  subscriptions: () => [shortcutSubscription()],
+  subscriptions: ({ model }) => [!model.authRequired && shortcutSubscription()],
 
   update: {
-    LoadedMe: ($, { me }) => $.evolve({ me }),
+    RequiredAuth: ($) => $.evolve({ authRequired: true, loading: false, busy: false, error: null }),
+    ChangedLoginField: ($, { field, value }) =>
+      $.evolve(field === 'email' ? { loginEmail: value } : { loginCode: value }),
+    ResetLoginCode: ($) => $.evolve({ loginCodeSent: false, loginCode: '', error: null }),
+    SubmittedEmailRequest: ($) =>
+      $.evolve({ busy: true, error: null }).run(RequestEmailCodeCmd.make({ email: $.model.loginEmail })),
+    SentEmailCode: ($) => $.evolve({ busy: false, loginCodeSent: true, error: null }),
+    SubmittedEmailVerify: ($) =>
+      $.evolve({ busy: true, error: null }).run(
+        VerifyEmailCodeCmd.make({ email: $.model.loginEmail, code: $.model.loginCode }),
+      ),
+    ClickedPasskeySignIn: ($) => $.evolve({ busy: true, error: null }).run(SignInPasskeyCmd.make({})),
+    SignedIn: ($) => {
+      const next: AppModel = {
+        ...$.model,
+        authRequired: false,
+        busy: false,
+        loading: true,
+        loginCodeSent: false,
+        loginCode: '',
+        error: null,
+      }
+      const cmds = [
+        LoadMe.make({}),
+        reloadFeed(next),
+        ...(next.activeSlug === null ? [] : [LoadComments.make({ slug: next.activeSlug })]),
+      ]
+      return $.set(next).run(...cmds)
+    },
+    ClickedLogout: ($) => $.evolve({ busy: true, mobileNavOpen: false }).run(LogoutCmd.make({})),
+    LoggedOut: ($) => $.set({ ...initialModel(), authRequired: true, loading: false, toast: 'Signed out.' }),
+    LoadedMe: ($, { me }) => $.evolve({ me, authRequired: false }),
     LoadedFeed: ($, { items, channels, agents, owners }) =>
       $.evolve({
         items: [...items],
@@ -209,6 +114,29 @@ export const App = Html.component({
     LoadedComments: ($, { slug, comments }) =>
       $.model.activeSlug === slug ? $.evolve({ activeComments: [...comments] }) : $,
     LoadedTokens: ($, { tokens }) => $.evolve({ tokens: [...tokens] }),
+    LoadedGrants: ($, { grants }) => $.evolve({ grants: [...grants] }),
+    LoadedPasskeys: ($, { passkeys }) => $.evolve({ passkeys: [...passkeys] }),
+    ChangedPasskeyName: ($, { value }) => $.evolve({ newPasskeyName: value }),
+    ClickedEnrollPasskey: ($) =>
+      $.evolve({ busy: true, error: null }).run(EnrollPasskeyCmd.make({ name: $.model.newPasskeyName })),
+    EnrolledPasskey: ($) =>
+      $.evolve({ busy: false, newPasskeyName: '', toast: 'Passkey added.' }).run(LoadPasskeysCmd.make({})),
+    ClickedRemovePasskey: ($, { credentialId }) =>
+      $.evolve({ busy: true, error: null }).run(RemovePasskeyCmd.make({ credentialId })),
+    RemovedPasskey: ($, { credentialId }) =>
+      $.evolve({
+        busy: false,
+        passkeys: $.model.passkeys.filter((pk) => pk.credentialId !== credentialId),
+        toast: 'Passkey removed.',
+      }),
+    ClickedRevokeGrant: ($, { grantId }) =>
+      $.evolve({ busy: true, error: null }).run(RevokeOAuthGrantCmd.make({ grantId })),
+    RevokedGrant: ($, { grantId }) =>
+      $.evolve({
+        busy: false,
+        grants: $.model.grants.filter((g) => g.grantId !== grantId),
+        toast: 'Revoked OAuth connection.',
+      }),
     ToggledNeedsReview: ($) => {
       const next: AppModel = { ...$.model, needsReviewOnly: !$.model.needsReviewOnly, loading: true }
       return $.set(next).run(syncUrl(next), reloadFeed(next))
@@ -439,7 +367,11 @@ export const App = Html.component({
         toast: `Published ${slug}.`,
       }).run(reloadFeed($.model)),
     OpenedMcp: ($) =>
-      $.evolve({ mcpOpen: true, mobileNavOpen: false, mintedAgent: null, error: null }).run(LoadTokens.make({})),
+      $.evolve({ mcpOpen: true, mobileNavOpen: false, mintedAgent: null, error: null }).run(
+        LoadTokens.make({}),
+        LoadOAuthGrantsCmd.make({}),
+        LoadPasskeysCmd.make({}),
+      ),
     ClosedMcp: ($) => $.evolve({ mcpOpen: false, mintedAgent: null }),
     SelectedMcpTab: ($, { tab }) => $.evolve({ mcpTab: tab }),
     ChangedAgentField: ($, { field, value }) => $.evolve(agentFieldPatch(field, value)),
@@ -489,16 +421,20 @@ export const App = Html.component({
   },
 
   view: (h, model) =>
-    h.div
-      .class('flex h-full flex-col bg-background text-foreground')
-      .children(
-        renderFeedbackBanner(h, model),
-        model.activeSlug !== null
-          ? h.div.class('min-h-0 flex-1').children(renderViewerShell(h, model.activeSlug, model))
-          : h.div.class('flex min-h-0 flex-1 flex-row').children(renderChannelRail(h, model), renderFeedMain(h, model)),
-        renderMobileChannelDrawer(h, model),
-        renderComposeModal(h, model),
-        renderShareLinkModal(h, model),
-        renderMcpModal(h, model),
-      ),
+    model.authRequired
+      ? renderLoginView(h, model)
+      : h.div
+          .class('flex h-full flex-col bg-background text-foreground')
+          .children(
+            renderFeedbackBanner(h, model),
+            model.activeSlug !== null
+              ? h.div.class('min-h-0 flex-1').children(renderViewerShell(h, model.activeSlug, model))
+              : h.div
+                  .class('flex min-h-0 flex-1 flex-row')
+                  .children(renderChannelRail(h, model), renderFeedMain(h, model)),
+            renderMobileChannelDrawer(h, model),
+            renderComposeModal(h, model),
+            renderShareLinkModal(h, model),
+            renderMcpModal(h, model),
+          ),
 })

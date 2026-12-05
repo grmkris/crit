@@ -1,17 +1,21 @@
 /** `effect/ui` Commands for the crit coordination feed, viewer shell, comments, share controls, and MCP tokens. */
+import { Command } from '@effect/ui'
 import { Effect, Schema } from 'effect'
-import { Command } from 'effect/ui'
 import { Visibility } from '../../src/Model.ts'
-import { ApiClient } from './ApiClient.ts'
+import { ApiClient, AuthRequiredError } from './ApiClient.ts'
 import { AppMessage, ComposeAttachmentSchema, ComposeFormatKind } from './AppModel.ts'
 import { formatUrlState, UrlState } from './UrlState.ts'
 
 const errMsg = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause))
 
 const runApi = <A>(run: () => Promise<A>, onSuccess: (value: A) => AppMessage) =>
-  Effect.tryPromise({ try: run, catch: (cause) => AppMessage.FailedAction({ message: errMsg(cause) }) }).pipe(
-    Effect.match({ onSuccess, onFailure: (msg) => msg }),
-  )
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) =>
+      cause instanceof AuthRequiredError
+        ? AppMessage.RequiredAuth()
+        : AppMessage.FailedAction({ message: errMsg(cause) }),
+  }).pipe(Effect.match({ onSuccess, onFailure: (msg) => msg }))
 
 export const LoadMe = Command.make('LoadMe', { args: {} }, () =>
   runApi(
@@ -297,14 +301,17 @@ export const CopyTextCmd = Command.make(
 
 export const SyncUrlCmd = Command.make(
   'SyncUrlCmd',
-  { args: { state: UrlState, replace: Schema.Boolean } },
-  ({ state, replace }) =>
+  { args: { state: UrlState, replace: Schema.Boolean, title: Schema.optionalKey(Schema.String) } },
+  ({ state, replace, title }) =>
     Effect.sync(() => {
       if (typeof window === 'undefined') return AppMessage.ClearedFeedback()
       const next = formatUrlState(state)
       if (`${window.location.pathname}${window.location.search}` !== next) {
         if (replace) window.history.replaceState(null, '', next)
         else window.history.pushState(null, '', next)
+      }
+      if (typeof document !== 'undefined' && title !== undefined && title.trim() !== '') {
+        document.title = title
       }
       return AppMessage.ClearedFeedback()
     }),

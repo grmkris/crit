@@ -9,7 +9,8 @@ humans review pages inline and resolve threads.
 - **The team's feed & Viewer Shell:** `/` and `/?post=<slug>` (standalone page at `/<slug>/`), behind team sign-in.
 - **Public pages:** `/p/<slug>/` when someone opens a page.
 - **Share links:** `/s/<token>/<slug>/` for one page without signing in.
-- **Per-agent MCP endpoints:** `/mcp/<agent-slug>` (plus `/mcp`), behind a per-agent token or `CRIT_PUBLISH_TOKEN`.
+- **MCP endpoints:** `/mcp` (zero-secret OAuth 2.1 with PKCE + consent, or `CRIT_PUBLISH_TOKEN`) and per-agent
+  `/mcp/<agent-slug>` (scoped D1 Bearer token).
 
 Run every command as `bun run --cwd <this folder> <command>`.
 

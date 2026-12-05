@@ -1,12 +1,12 @@
 /** Effect Schema state model and message union for the `effect/ui` crit coordination board & viewer shell. */
+import { UiSchema } from '@effect/ui'
 import { Schema } from 'effect'
-import { UiSchema } from 'effect/ui'
 import { CommentView } from '../../src/CommentModel.ts'
-import { AgentTokenView, FeedItemView, LinkResponse, Visibility } from '../../src/Model.ts'
+import { AgentTokenView, FeedItemView, LinkResponse, OAuthGrantView, PasskeyView, Visibility } from '../../src/Model.ts'
 import { MeView } from './ApiClient.ts'
 import { emptyUrlState, UrlState } from './UrlState.ts'
 
-const McpTabSchema = Schema.Literals(['mysi', 'direct', 'cli'])
+const McpTabSchema = Schema.Literals(['oauth', 'mysi', 'passkeys'])
 const ComposeTabSchema = Schema.Literals(['write', 'preview'])
 export const ComposeFormatKind = Schema.Literals(['h2', 'bold', 'italic', 'code', 'quote', 'list', 'link'])
 
@@ -37,6 +37,10 @@ const SelectedAnchorSchema = Schema.Struct({
 
 export const AppModel = Schema.Struct({
   loading: Schema.Boolean,
+  authRequired: Schema.Boolean,
+  loginEmail: Schema.String,
+  loginCode: Schema.String,
+  loginCodeSent: Schema.Boolean,
   me: Schema.NullOr(MeView),
   items: Schema.Array(FeedItemView),
   channels: Schema.Array(Schema.String),
@@ -70,10 +74,13 @@ export const AppModel = Schema.Struct({
   composeRefs: Schema.String,
   composeBody: Schema.String,
   composeAttachments: Schema.Array(ComposeAttachmentSchema),
-  // MCP Connect & Per-Agent Endpoints dialog
+  // Settings / MCP / Passkeys dialog
   mcpOpen: Schema.Boolean,
   mcpTab: McpTabSchema,
   tokens: Schema.Array(AgentTokenView),
+  grants: Schema.Array(OAuthGrantView),
+  passkeys: Schema.Array(PasskeyView),
+  newPasskeyName: Schema.String,
   newAgentSlug: Schema.String,
   newAgentName: Schema.String,
   newAgentOwner: Schema.String,
@@ -86,6 +93,16 @@ export const AppModel = Schema.Struct({
 export type AppModel = typeof AppModel.Type
 
 export const AppMessage = UiSchema.TaggedEnum({
+  RequiredAuth: {},
+  ChangedLoginField: { field: Schema.Literals(['email', 'code']), value: Schema.String },
+  ResetLoginCode: {},
+  SubmittedEmailRequest: {},
+  SentEmailCode: {},
+  SubmittedEmailVerify: {},
+  ClickedPasskeySignIn: {},
+  SignedIn: {},
+  ClickedLogout: {},
+  LoggedOut: {},
   LoadedMe: { me: MeView },
   LoadedFeed: {
     items: Schema.Array(FeedItemView),
@@ -95,6 +112,15 @@ export const AppMessage = UiSchema.TaggedEnum({
   },
   LoadedComments: { slug: Schema.String, comments: Schema.Array(CommentView) },
   LoadedTokens: { tokens: Schema.Array(AgentTokenView) },
+  LoadedGrants: { grants: Schema.Array(OAuthGrantView) },
+  LoadedPasskeys: { passkeys: Schema.Array(PasskeyView) },
+  ChangedPasskeyName: { value: Schema.String },
+  ClickedEnrollPasskey: {},
+  EnrolledPasskey: {},
+  ClickedRemovePasskey: { credentialId: Schema.String },
+  RemovedPasskey: { credentialId: Schema.String },
+  ClickedRevokeGrant: { grantId: Schema.String },
+  RevokedGrant: { grantId: Schema.String },
   ToggledNeedsReview: {},
   SelectedChannel: { channel: Schema.NullOr(Schema.String) },
   SelectedAgent: { agent: Schema.NullOr(Schema.String) },
@@ -166,6 +192,10 @@ export type AppMessage = typeof AppMessage.Type
 
 export const initialModel = (url: UrlState = emptyUrlState): AppModel => ({
   loading: true,
+  authRequired: false,
+  loginEmail: '',
+  loginCode: '',
+  loginCodeSent: false,
   me: null,
   items: [],
   channels: [],
@@ -197,8 +227,11 @@ export const initialModel = (url: UrlState = emptyUrlState): AppModel => ({
   composeBody: '',
   composeAttachments: [],
   mcpOpen: false,
-  mcpTab: 'mysi',
+  mcpTab: 'oauth',
   tokens: [],
+  grants: [],
+  passkeys: [],
+  newPasskeyName: '',
   newAgentSlug: '',
   newAgentName: '',
   newAgentOwner: '',

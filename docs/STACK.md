@@ -9,47 +9,40 @@ deploy's own state lives in a second, tiny Worker on the account, `<name>-state`
 
 | Path | Who | Guard |
 | --- | --- | --- |
-| `/`, `/?post=<slug>`, `/_crit/assets/*`, `/<slug>/…` | The team: Effect UI feed, Viewer Shell, and every standalone page | Cloudflare Access or built-in team session, verified by the Worker |
-| `/_crit/api/*` | Team JSON API for the Effect UI feed, Viewer Shell, and agent token management (`src/TeamApi.ts`) | The same, plus same-origin check on writes |
+| `/`, `/?post=<slug>`, `/login/mcp`, `/_crit/assets/*` | `@effect/ui` SPA shell & LoginView (`Passkey` + 6-digit Email OTP) | Public shell; private data fetched only with a verified `@yielded/auth` D1 session |
+| `/<slug>/…` | The team's standalone pages (or partner password gate) | `@yielded/auth` stateful D1 session (or page-scoped partner password cookie) |
+| `/api/auth/*` | `@yielded/auth` Passkey, 6-digit Email OTP, and logout endpoints (`src/Auth.ts`) | CSRF header + same-origin + allowlisted team email |
+| `/.well-known/oauth-*`, `/oauth/mcp/*` | `@yielded/auth` OAuth 2.1 Authorization Server for MCP (`src/OAuth.ts`) | RFC 9728 / RFC 8414 / RFC 7591 DCR + CIMD + PKCE S256 + consent |
+| `/_crit/api/*` | Team JSON API for feed, Viewer Shell, OAuth grants, and agent tokens (`src/TeamApi.ts`) | Verified `@yielded/auth` D1 session, plus same-origin check on writes |
 | `/<slug>/_crit/comments` | Members' comments | The same |
 | `/_crit/pages/<slug>/…` | Plain-form controls (`src/Team.ts`) | The same, and the request must come from this origin |
 | `/p/<slug>/…` | Anyone: public pages, and their comments at `…/_crit/comments` | The page is `public`, and the site allows public pages |
 | `/s/<token>/<slug>/…` | Anyone with the link, and the page's comments under it | The link's token |
-| `/api/*`, `/mcp`, `/mcp/<agent>` | Agents (`Api.ts`, `Mcp.ts`, `AgentAuth.ts`) | Per-agent scoped D1 token or `PUBLISH_TOKEN` |
-| `/.well-known/*` | MCP gateway discovery probe (`mysi`) | Explicit `404` (never a `302` login redirect) |
+| `/api/*`, `/mcp`, `/mcp/<agent>` | Agents (`Api.ts`, `Mcp.ts`, `AgentAuth.ts`) | OAuth 2.1 Bearer token, per-agent scoped D1 token, or `PUBLISH_TOKEN` |
 | `/lib/*` | Everyone | None |
 
-### Cloudflare Access
+### `@yielded/auth` Team Sign-In (Zero Cloudflare Access)
 
-When the config's `access.kind` is `cloudflare`, the stack declares two Access applications on the Worker's host
-(`Cloudflare.Access.Application`, not the Worker's `access` prop, which would guard every path):
+crit uses the exact same authentication stack as Postbox (`@yielded/auth` + Drizzle D1 persistence +
+`@yielded/auth-simplewebauthn`), with **no Cloudflare Access** anywhere in the stack:
 
-- **`Team`** covers the host. One Allow policy lists the team's emails; the only login method is the account's
-  One-time PIN (looked up, never created or deleted by the stack), so a teammate signs in with a code Cloudflare
-  mails them and needs no Cloudflare account. The session cookie is `SameSite=Lax` and `HttpOnly`.
-- **`Open`** covers `/p/*`, `/s/*`, `/api/*`, `/mcp` and `/lib/*` with a Bypass policy. A more specific path wins
-  over the host's application. `/p` and `/s` with nothing after them are not covered; the Worker answers 404 there.
-
-Neither application depends on the Worker, and the Worker's `ACCESS_AUD` binding comes from `Team`, so Alchemy makes
-the applications before the Worker.
-
-**The Worker does not rely on Access being in front.** On every private path it checks the token Access adds
-(`Cf-Access-Jwt-Assertion`) itself (`src/Access.ts`): an RS256 signature against the organization's public keys,
-this application's audience, the organization as issuer, and an unexpired time. A request without a valid token gets
-a 403. So a workers.dev or preview address, a bypass set too wide, or a deleted application opens nothing private.
-The member's identity is the email in that token.
-
-**Why a public page has its own address.** Serving a public page at `/<slug>/` would need Access to bypass the whole
-host, which would leave Access guarding nothing and the Worker to drive the sign-in. With `/p/<slug>/`, a private
-page keeps its two guards whatever is public.
+- **Stateful D1 sessions:** signed + persisted in `crit_auth_sessions` (`0009_yielded_auth.sql`), issued as
+  `__Host-crit-session` on HTTPS (`crit-session` on local HTTP), `HttpOnly`, `SameSite=Lax`.
+- **6-digit Email OTP:** sent via Cloudflare's native `SEND_EMAIL` binding (`Cloudflare.Email.SendEmail`) to allowlisted
+  team emails (`access.emails` + `CRIT_TEAM`).
+- **WebAuthn Passkeys:** enrolled and managed inside the Settings / MCP modal and usable on the in-SPA `LoginView`.
+- **OAuth 2.1 MCP (`/mcp`):** zero-secret connect for Claude Code, Codex, Cursor, and `mysi` via RFC 9728 / RFC 8414
+  discovery, RFC 7591 DCR, CIMD, PKCE S256, and an interactive consent page choosing scopes (`crit:read`, `crit:post`,
+  `crit:comment`, `crit:admin`) and agent name.
+- **Per-agent `/mcp/<agent-slug>` Bearer tokens:** still supported alongside OAuth 2.1 for headless/gateway agents.
+- **Per-page partner passwords:** `PartnerAuth.ts` protects individual `/<slug>/` pages with a PBKDF2-hashed password
+  cookie without requiring a team login.
 
 ### Modes
 
-- **Domain and Access:** `domain` and `access.kind: 'cloudflare'`. The Worker has only its domain.
-- **workers.dev and Access:** no `domain`; the config names the account's workers.dev subdomain, so the stack knows
-  the host before the Worker exists. Not yet run on Cloudflare.
-- **No team side:** `access.kind: 'none'`. No Access applications and no `ACCESS_*` bindings; every private path is
-  "not here". Pages open as public pages or by share links.
+- **Team board (`access.kind: 'yielded'`):** full `@yielded/auth` Passkeys + Email OTP + OAuth 2.1 MCP + team feed.
+- **No team side (`access.kind: 'none'`):** no sign-in or team routes; every private path is 404. Pages open as public
+  pages or by share links.
 
 ### Visibility
 
@@ -246,9 +239,10 @@ only for that page.
 
 ## Pins and gates
 
-- **Alchemy 2.0.0-beta.88, Effect 4.2.0** (built-in `effect/ui`, `effect/ui/html`, `effect/ui/kit`, `effect/ui/testing`),
+- **Alchemy 2.0.0-beta.87, Effect 4.1.5** (`@effect/ui`, `@effect/ui-kit`, `@effect/sql-d1`),
+  **`@yielded/auth` 0.1.0-beta.50** (+ Drizzle D1 persistence & `@simplewebauthn/*`),
   **Tailwind CSS 4.3.5 + Vite 8.3.8** (vendored `shadcn-effect` Nova primitives under `template/web/src/ui/`),
-  **pele 1.13.0, Bun 1.4.4, TypeScript 7.0.2.**
+  **pele 1.13.0, Bun 1.4.4, TypeScript 7.0.2.** — aligned with Postbox.
 - **The bar,** set so a copy passes a strict host's checks unchanged. `bun run check` at the root runs:
   - `oxfmt` (`0.79.0`);
   - `oxlint` (`1.94.0`) backed by Rust `tsrs-lint` (`tools/oxlint.ts`) + custom anti-slop plugin (`tools/oxlint-plugin.ts`):

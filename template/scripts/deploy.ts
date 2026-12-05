@@ -26,7 +26,6 @@ if (process.env['ALCHEMY_TEST_DEV'] !== undefined) {
 const inherited = Object.fromEntries(
   Object.entries(process.env).filter(([name]) => !/^(CLOUDFLARE_|CRIT_|ALCHEMY_STAGE)/u.test(name)),
 )
-const teamPassword = published.get('CRIT_TEAM_PASSWORD') ?? ''
 const sessionSecret = published.get('CRIT_SESSION_SECRET') ?? ''
 const env = {
   ...inherited,
@@ -34,7 +33,6 @@ const env = {
   CRIT_PUBLISH_TOKEN: publishToken,
   // The team listed outside Git, if any (team.ts).
   CRIT_TEAM: published.get('CRIT_TEAM') ?? '',
-  ...(teamPassword === '' ? {} : { CRIT_TEAM_PASSWORD: teamPassword }),
   ...(sessionSecret === '' ? {} : { CRIT_SESSION_SECRET: sessionSecret }),
   ALCHEMY_PLAIN: '1',
   ALCHEMY_TELEMETRY_DISABLED: '1',

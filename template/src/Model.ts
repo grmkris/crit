@@ -9,7 +9,17 @@ export const Slug = Schema.String.check(Schema.isPattern(/^[a-z0-9_][a-z0-9_-]{0
 /** An agent's URL slug for `/mcp/<agentSlug>`. */
 export const AgentSlug = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,39}$/u))
 /** First segments of an address that are crit's own: no page may take one of these names. */
-export const reservedSlugs: ReadonlyArray<string> = ['p', 's', 'api', 'mcp', 'lib', '_crit', 'cdn-cgi']
+export const reservedSlugs: ReadonlyArray<string> = [
+  'p',
+  's',
+  'api',
+  'mcp',
+  'lib',
+  '_crit',
+  'cdn-cgi',
+  'oauth',
+  'login',
+]
 /** Who may open a page: signed-in members only, or anyone at `/p/<slug>/`. */
 export const Visibility = Schema.Literals(['team', 'public'])
 export type Visibility = typeof Visibility.Type
@@ -18,6 +28,35 @@ export const PageKind = Schema.Literals(['page', 'post'])
 export type PageKind = typeof PageKind.Type
 export const AgentScope = Schema.Literals(['read', 'post', 'comment', 'publish', 'share', 'admin'])
 export type AgentScope = typeof AgentScope.Type
+
+/** OAuth 2.1 MCP scopes granted interactively via `@yielded/auth` consent screen. */
+export const McpScopeSchema = Schema.Literals(['crit:read', 'crit:post', 'crit:comment', 'crit:admin'])
+export type McpScope = typeof McpScopeSchema.Type
+
+export const PasskeyView = Schema.Struct({
+  credentialId: Schema.String,
+  name: Schema.String,
+  createdAt: Schema.String,
+  lastUsedAt: Schema.NullOr(Schema.String),
+})
+export type PasskeyView = typeof PasskeyView.Type
+
+export const OAuthGrantView = Schema.Struct({
+  grantId: Schema.String,
+  clientId: Schema.String,
+  clientName: Schema.String,
+  agentName: Schema.String,
+  subjectEmail: Schema.String,
+  status: Schema.String,
+  scopes: Schema.Array(Schema.String),
+  expiresAt: Schema.String,
+  createdAt: Schema.String,
+})
+export type OAuthGrantView = typeof OAuthGrantView.Type
+
+export const OAuthGrantsResponse = Schema.Struct({
+  grants: Schema.Array(OAuthGrantView),
+})
 export const Sha256 = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u))
 
 export const maxFileBytes = 25 * 1024 * 1024

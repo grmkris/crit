@@ -1,13 +1,11 @@
 /**
- * The Worker in workerd with local D1 and R2 (`ALCHEMY_TEST_DEV=1`), made by the same `resources` a project deploys.
- * There is no Cloudflare Access under local dev, so the test stands in for it: it hands the Worker its own public
- * keys and signs the tokens a member's requests carry (AccessTokens.ts). One journey: publish through the scripts'
- * client, serve to a member, share by link, ranges and conditionals, an idempotent replay, what each address answers
- * to whom, opening a page to the public and closing it, the team's controls, revoke, remove. Comments are
- * CommentsJourney.ts's part, expiry, the clean-up and the server's guards are HygieneJourney.ts's, and MCP is
- * McpJourney.ts's.
+ * The Worker in workerd with local D1, R2, and SendEmail (`ALCHEMY_TEST_DEV=1`), made by the same `resources` a
+ * project deploys. Exercises `@yielded/auth` 6-digit email OTP sign-in, stateful D1 sessions, publishing, share links,
+ * public pages, team controls, per-page partner passwords, comments, OAuth 2.1 MCP, and per-agent `/mcp/<slug>`.
  */
 import { expect } from 'bun:test'
+import { readdirSync, readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
 import * as Cloudflare from '@alchemy.run/cloudflare'
 import * as Test from '@alchemy.run/test/Bun'
 import * as Alchemy from 'alchemy'
@@ -16,10 +14,10 @@ import type { SiteConfig } from '../crit.config.ts'
 import { call, type Instance } from '../scripts/client.ts'
 import type { PageFile } from '../scripts/guards.ts'
 import { commit, manifestOf, publish } from '../scripts/publisher.ts'
+import { authCsrf } from '../src/AuthContract.ts'
 import { randomToken } from '../src/Crypto.ts'
 import { FeedResponse, KeepResponse, LinkResponse, LinksResponse, PagesResponse, RevokeResponse } from '../src/Model.ts'
 import { resources } from '../stack.ts'
-import { makeSigner } from './AccessTokens.ts'
 import { refusal, status } from './Calls.ts'
 import { afterRemoval, commenting, onPublicPage, type Seat, viewOnly } from './CommentsJourney.ts'
 import { hygiene } from './HygieneJourney.ts'
@@ -27,14 +25,7 @@ import { overMcp } from './McpJourney.ts'
 
 const publishToken = `${randomToken()}${randomToken()}`
 process.env['CRIT_PUBLISH_TOKEN'] = publishToken
-
-const audience = 'a'.repeat(64)
-const team = 'https://crit-native.cloudflareaccess.com'
-const access = await makeSigner()
-const stranger = await makeSigner()
-const soon = () => Math.floor(Date.now() / 1000) + 600
-const tokenFor = (email: string, over: { aud?: string; exp?: number } = {}) =>
-  access.sign({ email, aud: over.aud ?? audience, iss: team, exp: over.exp ?? soon() })
+process.env['CRIT_SESSION_SECRET'] = `${randomToken()}${randomToken()}`
 
 const site: SiteConfig = {
   name: 'crit-native',
@@ -42,7 +33,7 @@ const site: SiteConfig = {
   lead: 'The journey test.',
   account: '00000000000000000000000000000000',
   domain: undefined,
-  access: { kind: 'cloudflare', team, emails: ['mira@example.com'], sessionDuration: '720h' },
+  access: { kind: 'yielded', emails: ['mira@example.com'], sessionDays: 30, emailFrom: 'noreply@example.com' },
   publicPages: true,
   outsiders: 'comment',
   expiryDays: 0,
@@ -55,7 +46,7 @@ const site: SiteConfig = {
 const Stack = Alchemy.Stack(
   'CritNative',
   { providers: Cloudflare.providers(), state: Alchemy.localState() },
-  resources(site, { access: { jwks: access.jwks, audience, team } }),
+  resources(site),
 )
 
 const { test, beforeAll, afterAll, deploy, destroy } = Test.make({
@@ -63,14 +54,9 @@ const { test, beforeAll, afterAll, deploy, destroy } = Test.make({
   dev: true,
   providers: Cloudflare.providers(),
   state: Alchemy.localState(),
-  // The test never reaches a real account.
   sidecar: { omitEnv: ['CLOUDFLARE_'] },
 })
 
-/**
- * A site without Access (no team side), with public pages off and visitors who only read. Its pages expire after
- * three seconds and its clean-up does not wait.
- */
 const Brief = Alchemy.Stack(
   'CritNativeBrief',
   { providers: Cloudflare.providers(), state: Alchemy.localState() },
@@ -108,6 +94,45 @@ const get = (url: string, headers: Record<string, string> = {}) => fetch(url, { 
 const linkFor = async (to: Instance, slug: string): Promise<string> =>
   Schema.decodeUnknownSync(LinkResponse)(await call(to, { method: 'POST', path: `/api/pages/${slug}/links` })).url
 
+const cookiePair = (res: Response): string => (res.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+
+const findLatestEmailCode = (): string => {
+  const emailDir = join(process.cwd(), '.alchemy', 'local', 'email', 'text')
+  const latest = readdirSync(emailDir)
+    .filter((name) => name.endsWith('.txt'))
+    .toSorted()
+    .at(-1)
+  if (latest === undefined) throw new Error(`No local email captured in ${emailDir}`)
+  const match = /\b(\d{6})\b/u.exec(readFileSync(join(emailDir, latest), 'utf8'))
+  if (match === null) throw new Error(`No 6-digit OTP in ${latest}`)
+  return match[1] ?? ''
+}
+
+const signInMember = async (url: string, email: string): Promise<Record<string, string>> => {
+  try {
+    rmSync(join(process.cwd(), '.alchemy', 'local', 'email'), { recursive: true, force: true })
+  } catch {
+    // ignore missing local email dir
+  }
+  const headers = { 'content-type': 'application/json', [authCsrf.header]: authCsrf.value, origin: url }
+  const reqRes = await fetch(`${url}/api/auth/email/request`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ email }),
+  })
+  expect(reqRes.status).toBe(200)
+  const code = findLatestEmailCode()
+  const verRes = await fetch(`${url}/api/auth/email/verify`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ email, code }),
+  })
+  expect(verRes.status).toBe(200)
+  const cookie = cookiePair(verRes)
+  expect(cookie).toContain('=')
+  return { cookie }
+}
+
 const publishing = async (to: Instance) => {
   expect(await status(`${to.url}/api/pages`)).toBe(401)
   expect(await status(`${to.url}/api/pages`, { headers: { authorization: 'Bearer wrong' } })).toBe(401)
@@ -133,8 +158,7 @@ const publishing = async (to: Instance) => {
   )
   const unknown = [{ path: 'index.html', sha256: 'b'.repeat(64), size: 3, contentType: 'text/html' }]
   expect(await refusal(commit(to, 'ghost', unknown, `native-${randomToken()}`))).toBe('409 blobs_missing')
-  // crit's own first segments are never a page's name.
-  for (const name of ['p', 's', 'api', 'mcp', 'lib', '_crit', 'cdn-cgi']) {
+  for (const name of ['p', 's', 'api', 'mcp', 'lib', '_crit', 'cdn-cgi', 'oauth', 'login']) {
     expect(await refusal(commit(to, name, manifest, `native-${randomToken()}`)), name).toBe('422 reserved_name')
   }
 }
@@ -171,14 +195,12 @@ const sharing = async (to: Instance) => {
   expect(await status(`${link}notes/`)).toBe(200)
   expect(await status(`${link}missing.png`)).toBe(404)
 
-  // A link opens its own page and nothing else.
   await publish(to, 'other', [files[0] ?? { path: 'index.html', bytes: bytes('x'), contentType: 'text/html' }])
   expect(await status(link.replace('/spike/', '/other/'))).toBe(404)
   expect(await status(`${to.url}/s/${randomToken()}/spike/`)).toBe(404)
   return link
 }
 
-/** What each address answers to whom: a member, nobody, and tokens Access would never have issued for this site. */
 const addresses = async (to: Instance, member: Record<string, string>, link: string) => {
   const index = await get(`${to.url}/`, member)
   expect(index.status).toBe(200)
@@ -189,8 +211,7 @@ const addresses = async (to: Instance, member: Record<string, string>, link: str
   const assetMatch = /\/_crit\/assets\/[^"']+\.js/u.exec(listing)
   expect(assetMatch).not.toBeNull()
   const assetPath = assetMatch?.[0] ?? ''
-  expect(await status(`${to.url}${assetPath}`, { headers: member })).toBe(200)
-  expect(await status(`${to.url}${assetPath}`)).toBe(403)
+  expect(await status(`${to.url}${assetPath}`)).toBe(200)
 
   const feedAll = Schema.decodeUnknownSync(FeedResponse)(await (await get(`${to.url}/_crit/api/feed`, member)).json())
   expect(feedAll.items.find((item) => item.slug === 'spike')).toMatchObject({
@@ -213,28 +234,19 @@ const addresses = async (to: Instance, member: Record<string, string>, link: str
   expect(await status(`${to.url}/spike/`, { method: 'POST', headers: member })).toBe(405)
   expect(await status(`${to.url}/nothing-here/`, { headers: member })).toBe(404)
 
-  // Nobody, and everyone Access did not admit to this site, gets nothing private.
-  const others: Record<string, Record<string, string>> = {
-    'no token': {},
-    'another application': { 'cf-access-jwt-assertion': await tokenFor('mira@example.com', { aud: 'b'.repeat(64) }) },
-    expired: { 'cf-access-jwt-assertion': await tokenFor('mira@example.com', { exp: soon() - 1200 }) },
-    'another key': {
-      'cf-access-jwt-assertion': await stranger.sign({
-        email: 'mira@example.com',
-        aud: audience,
-        iss: team,
-        exp: soon(),
-      }),
-    },
+  // Unauthenticated callers get 401 on team API, 403 on raw private assets, and 302 to /?next= on HTML navigation
+  expect(await status(`${to.url}/_crit/api/me`)).toBe(401)
+  expect(await status(`${to.url}/_crit/api/feed`)).toBe(401)
+  for (const headers of [{}, { cookie: 'crit-session=forged' }]) {
+    for (const path of ['/spike/', '/spike/media/film.mp4', '/spike/_crit/comments?page=spike', '/nothing-here/']) {
+      expect(await status(`${to.url}${path}`, { headers }), path).toBe(403)
+    }
+    expect(await status(`${to.url}/_crit/pages/spike/visibility`, { method: 'POST', headers })).toBe(403)
   }
-  const privatePaths = ['/', '/spike/', '/spike/media/film.mp4', '/spike/_crit/comments?page=spike', '/nothing-here/']
-  for (const [who, headers] of Object.entries(others)) {
-    for (const path of privatePaths) expect(await status(`${to.url}${path}`, { headers }), `${who} ${path}`).toBe(403)
-    const press = await status(`${to.url}/_crit/pages/spike/visibility`, { method: 'POST', headers })
-    expect(press, who).toBe(403)
-  }
+  const htmlNav = await get(`${to.url}/spike/`, { accept: 'text/html' })
+  expect(htmlNav.status).toBe(302)
+  expect(htmlNav.headers.get('location')).toBe('/?next=%2Fspike%2F')
 
-  // A page the team has not opened is not public, `/p` and `/s` alone are nobody's, and the open paths need no token.
   for (const path of ['/p/spike/', '/p/spike/media/film.mp4', '/p', '/s', '/p/', '/s/']) {
     expect(await status(`${to.url}${path}`), path).toBe(404)
   }
@@ -255,7 +267,6 @@ const visibilityOf = async (to: Instance, slug: string, visibility: 'team' | 'pu
     await call(to, { method: 'POST', path: `/api/pages/${slug}/visibility`, json: { visibility } }),
   ).page.visibility
 
-/** A page opened to anyone by the agent's API, kept open across a publish, and closed again. */
 const opening = async (to: Instance, member: Record<string, string>) => {
   expect(await visibilityOf(to, 'spike', 'public')).toBe('public')
   const page = await get(`${to.url}/p/spike/`)
@@ -267,12 +278,10 @@ const opening = async (to: Instance, member: Record<string, string>) => {
   expect((await get(`${to.url}/p/spike`)).headers.get('location')).toBe('/p/spike/')
   expect((await get(`${to.url}/p/spike/notes`)).headers.get('location')).toBe('/p/spike/notes/')
   expect(await status(`${to.url}/p/spike/`, { method: 'POST' })).toBe(405)
-  // The team's address stays the team's: public does not mean the private address opens.
   expect(await status(`${to.url}/spike/`)).toBe(403)
   expect(await status(`${to.url}/p/other/`)).toBe(404)
   expect(await status(`${to.url}/p/nothing-here/`)).toBe(404)
 
-  // A publish that says nothing keeps the page as it is; one that says `team` closes it.
   expect((await publish(to, 'spike', files)).page.visibility).toBe('public')
   expect(await status(`${to.url}/p/spike/`)).toBe(200)
   expect((await publish(to, 'spike', files, { visibility: 'team' })).page.visibility).toBe('team')
@@ -287,7 +296,6 @@ const opening = async (to: Instance, member: Record<string, string>) => {
   expect(updatedFeed.items.find((item) => item.slug === 'spike')?.visibility).toBe('public')
 }
 
-/** The index's buttons: plain forms a member posts from the site itself. */
 const controls = async (to: Instance, member: Record<string, string>) => {
   const press = (path: string, fields: Record<string, string>, headers: Record<string, string>) =>
     fetch(`${to.url}/_crit/pages/${path}`, {
@@ -297,7 +305,6 @@ const controls = async (to: Instance, member: Record<string, string>) => {
       body: new URLSearchParams(fields).toString(),
     })
   const here = { origin: to.url }
-  // A press must come from this site: a form on another site, or one that does not say where it is from, is refused.
   expect(
     (await press('spike/visibility', { visibility: 'team' }, { origin: 'https://elsewhere.example' })).status,
   ).toBe(403)
@@ -313,16 +320,31 @@ const controls = async (to: Instance, member: Record<string, string>) => {
   expect((await press('ghost/visibility', { visibility: 'public' }, here)).status).toBe(404)
   expect(await status(`${to.url}/_crit/pages/spike/visibility`, { headers: member })).toBe(405)
 
-  // A new link is shown once, on the answer; revoking ends every link of the page.
   const made = await press('other/links', {}, here)
   expect(made.status).toBe(200)
   const shown = /href="([^"]+\/s\/[A-Za-z0-9_-]{22}\/other\/)"/u.exec(await made.text())?.[1] ?? ''
   expect(await status(shown)).toBe(200)
   expect((await press('other/links/revoke', {}, here)).status).toBe(303)
   expect(await status(shown)).toBe(404)
+
+  // Per-page partner password grants access on /<slug>/ without a team session
+  expect((await press('other/password', { password: 'partner-secret' }, here)).status).toBe(303)
+  const gate = await get(`${to.url}/other/`)
+  expect(gate.status).toBe(200)
+  expect(await gate.text()).toContain('Enter the page password')
+  const unlock = await fetch(`${to.url}/_crit/auth/page/other`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', origin: to.url },
+    body: new URLSearchParams({ password: 'partner-secret' }).toString(),
+  })
+  expect(unlock.status).toBe(303)
+  const partnerCookie = cookiePair(unlock)
+  expect(await status(`${to.url}/other/`, { headers: { cookie: partnerCookie } })).toBe(200)
+  expect((await press('other/password/clear', {}, here)).status).toBe(303)
+  expect(await status(`${to.url}/other/`, { headers: { cookie: partnerCookie } })).toBe(403)
 }
 
-/** One link of a page is revoked by its id; the page's other links keep working. */
 const oneLink = async (to: Instance) => {
   const make = async () =>
     Schema.decodeUnknownSync(LinkResponse)(await call(to, { method: 'POST', path: '/api/pages/other/links' }))
@@ -336,7 +358,6 @@ const oneLink = async (to: Instance) => {
   expect(Schema.decodeUnknownSync(RevokeResponse)(revoked).revoked).toBe(1)
   expect([await status(first.url), await status(second.url)]).toEqual([404, 200])
   expect(await ids()).toEqual([second.id])
-  // A link's id is not its token, and one page's id ends nothing on another page.
   const elsewhere = await call(to, { method: 'DELETE', path: `/api/pages/spike/links/${second.id}` })
   expect(Schema.decodeUnknownSync(RevokeResponse)(elsewhere).revoked).toBe(0)
   expect(await status(second.url)).toBe(200)
@@ -360,7 +381,6 @@ const ending = async (to: Instance, member: Record<string, string>, link: string
   const { pages } = Schema.decodeUnknownSync(PagesResponse)(await call(to, { method: 'GET', path: '/api/pages' }))
   expect(pages.map((page) => page.slug).toSorted()).toEqual(['auth-fix-spike', 'auth-research', 'finding', 'other'])
 
-  // Team JSON API serves enriched coordination feed & member profile behind Access.
   const meRes = await fetch(`${to.url}/_crit/api/me`, { headers: member })
   expect(meRes.status).toBe(200)
   const feedRes = await fetch(`${to.url}/_crit/api/feed`, { headers: member })
@@ -374,7 +394,6 @@ const ending = async (to: Instance, member: Record<string, string>, link: string
     referencedBy: ['auth-fix-spike'],
   })
 
-  // A name published again after its removal carries on from its last version number, and is the team's again.
   const back = await publish(to, 'spike', files)
   expect(back.uploaded).toBe(0)
   expect(back.page.version).toBeGreaterThan(3)
@@ -384,12 +403,12 @@ const ending = async (to: Instance, member: Record<string, string>, link: string
 }
 
 test(
-  'publishes, serves the team and the public and by link, guards every private address, and lets people decide',
+  'signs in via @yielded/auth OTP, publishes, serves team/public/shared/partner pages, and runs MCP',
   Effect.gen(function* () {
     const { url } = yield* stack
     const to: Instance = { url: url.replace(/\/+$/u, ''), token: publishToken }
     yield* Effect.promise(async () => {
-      const member = { 'cf-access-jwt-assertion': await tokenFor('Mira@Example.com') }
+      const member = await signInMember(to.url, 'Mira@Example.com')
       await publishing(to)
       const link = await sharing(to)
       await addresses(to, member, link)
@@ -406,16 +425,14 @@ test(
 )
 
 test(
-  'a site without Access has no team side, opens no page when public pages are off, and its visitors only read',
+  'a site without team auth has no team side, opens no page when public pages are off, and its visitors only read',
   Effect.gen(function* () {
     const { url } = yield* brief
     const to: Instance = { url: url.replace(/\/+$/u, ''), token: publishToken }
     yield* Effect.promise(async () => {
       await publish(to, 'spike', files)
-      const forged = { 'cf-access-jwt-assertion': await tokenFor('mira@example.com') }
       for (const path of ['/', '/spike/', '/spike/_crit/comments?page=spike', '/p/spike/']) {
         expect(await status(`${to.url}${path}`), path).toBe(404)
-        expect(await status(`${to.url}${path}`, { headers: forged }), path).toBe(404)
       }
       expect(await refusal(publish(to, 'spike', files, { visibility: 'public' }))).toBe('422 public_pages_off')
       const open = call(to, { method: 'POST', path: '/api/pages/spike/visibility', json: { visibility: 'public' } })
