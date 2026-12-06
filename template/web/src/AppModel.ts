@@ -35,6 +35,13 @@ const SelectedAnchorSchema = Schema.Struct({
   anchorText: Schema.String,
 })
 
+const PendingCommentAttachmentSchema = Schema.Struct({
+  url: Schema.String,
+  previewDataUrl: Schema.String,
+})
+
+const VoiceLangSchema = Schema.Literals(['en-US', 'sl-SI'])
+
 export const AppModel = Schema.Struct({
   loading: Schema.Boolean,
   authRequired: Schema.Boolean,
@@ -63,6 +70,10 @@ export const AppModel = Schema.Struct({
   showResolvedComments: Schema.Boolean,
   confirmDeleteCommentId: Schema.NullOr(Schema.String),
   commentDraft: Schema.String,
+  commentAttachment: Schema.NullOr(PendingCommentAttachmentSchema),
+  scrawlOpen: Schema.Boolean,
+  voiceListening: Schema.Boolean,
+  voiceLang: VoiceLangSchema,
   replyToId: Schema.NullOr(Schema.String),
   passwordDraft: Schema.String,
   createdLink: Schema.NullOr(CreatedLinkSchema),
@@ -143,6 +154,25 @@ export const AppMessage = UiSchema.TaggedEnum({
   ToggledShowResolvedComments: {},
   ClickedDeleteComment: { slug: Schema.String, commentId: Schema.String },
   ToggledSharePanel: {},
+  ToggledScrawl: {},
+  StartedHoldScrawl: {},
+  ClosedScrawl: {},
+  AutoPostScrawl: {
+    base64: Schema.NullOr(Schema.String),
+    contentType: Schema.Literals(['image/jpeg', 'image/png', 'image/webp']),
+    anchorText: Schema.String,
+    spokenText: Schema.String,
+  },
+  AttachScrawlDraft: {
+    base64: Schema.String,
+    contentType: Schema.Literals(['image/jpeg', 'image/png', 'image/webp']),
+    anchorText: Schema.String,
+  },
+  UploadedCommentAttachment: { url: Schema.String, previewDataUrl: Schema.String, anchorText: Schema.String },
+  RemovedCommentAttachment: {},
+  ClickedToggleVoice: {},
+  ChangedVoiceState: { listening: Schema.Boolean },
+  ToggledVoiceLang: {},
   ChangedCommentDraft: { value: Schema.String },
   SelectedReplyTo: { id: Schema.NullOr(Schema.String) },
   SubmittedComment: {},
@@ -216,6 +246,10 @@ export const initialModel = (url: UrlState = emptyUrlState): AppModel => ({
   showResolvedComments: false,
   confirmDeleteCommentId: null,
   commentDraft: '',
+  commentAttachment: null,
+  scrawlOpen: false,
+  voiceListening: false,
+  voiceLang: 'en-US',
   replyToId: null,
   passwordDraft: '',
   createdLink: null,

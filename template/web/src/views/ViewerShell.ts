@@ -60,6 +60,12 @@ const renderSharePanel = (h: Html.H<AppMessage>, item: FeedItemView, model: AppM
               }).children('Set'),
             ),
       ),
+    h.a
+      .attr('href', `/${item.slug}/`)
+      .attr('target', '_blank')
+      .attr('rel', 'noreferrer')
+      .class('sm:hidden text-sky-600 dark:text-sky-400 hover:underline')
+      .children('Open standalone ↗'),
   )
 }
 
@@ -81,6 +87,41 @@ const groupComments = (comments: ReadonlyArray<CommentView>): ReadonlyArray<Thre
     }
   }
   return roots.map((root) => ({ root, replies: byParent.get(root.id) ?? [] }))
+}
+
+const ATTACHMENT_IMG_RE = /!\[([^\]]*)\]\((\/_crit\/attachments\/[0-9a-f]{64}\.(?:jpg|jpeg|png|webp))\)/gu
+
+/** Renders comment body text plus any embedded Scrawl screenshot attachments as clickable inline thumbnails. */
+const renderCommentBody = (h: Html.H<AppMessage>, body: string, sizeClass: string) => {
+  const images: Array<{ readonly alt: string; readonly url: string }> = []
+  const textOnly = body
+    .replaceAll(ATTACHMENT_IMG_RE, (_, alt: string, url: string) => {
+      images.push({ alt: alt || 'Annotation', url })
+      return ''
+    })
+    .trim()
+  return h.div
+    .class('mt-1.5 flex flex-col gap-2')
+    .children(
+      textOnly !== '' && h.p.class(`whitespace-pre-wrap leading-relaxed ${sizeClass}`).children(textOnly),
+      ...images.map((img) =>
+        h.a
+          .attr('href', img.url)
+          .attr('target', '_blank')
+          .attr('rel', 'noreferrer')
+          .attr('title', 'Open full-resolution annotated screenshot')
+          .class(
+            'block overflow-hidden rounded-lg border border-border bg-muted/30 hover:border-sky-500/60 transition-colors',
+          )
+          .children(
+            h.img
+              .attr('src', img.url)
+              .attr('alt', img.alt)
+              .attr('loading', 'lazy')
+              .class('max-h-56 w-full object-contain bg-background'),
+          ),
+      ),
+    )
 }
 
 const renderDeleteAction = (
@@ -132,7 +173,7 @@ const renderThreadCard = (h: Html.H<AppMessage>, slug: string, thread: ThreadGro
           )
           .on('click', () => AppMessage.ClickedFocusAnchor({ anchor: root.anchor }))
           .children(`↗ ${root.anchorText}`),
-      h.p.class('mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-foreground').children(root.body),
+      renderCommentBody(h, root.body, 'text-sm text-foreground'),
       replies.length > 0 &&
         h.div
           .class('mt-2.5 flex flex-col gap-2 border-l border-border pl-2.5')
@@ -154,7 +195,7 @@ const renderThreadCard = (h: Html.H<AppMessage>, slug: string, thread: ThreadGro
                         ),
                       renderDeleteAction(h, slug, reply, model.confirmDeleteCommentId),
                     ),
-                  h.p.class('whitespace-pre-wrap text-xs text-foreground/85').children(reply.body),
+                  renderCommentBody(h, reply.body, 'text-xs text-foreground/85'),
                 ),
             ),
           ),
@@ -221,6 +262,84 @@ const renderThreadsBody = (
   )
 }
 
+const renderCommentComposer = (h: Html.H<AppMessage>, model: AppModel) =>
+  h.div
+    .class('border-t border-border p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex flex-col gap-2 bg-card/50')
+    .children(
+      model.replyToId !== null &&
+        h.div
+          .class('flex items-center justify-between text-[11px] text-muted-foreground')
+          .children(
+            h.span.children('Replying to thread'),
+            Button(h, { variant: 'ghost', size: 'xs', onPress: AppMessage.SelectedReplyTo({ id: null }) }).children(
+              'Cancel reply',
+            ),
+          ),
+      model.replyToId === null &&
+        model.selectedAnchor !== null &&
+        h.div
+          .class('flex items-center justify-between gap-2 text-[11px] text-muted-foreground')
+          .children(
+            h.span.class('truncate').children(`Commenting on: “${model.selectedAnchor.anchorText.slice(0, 60)}”`),
+            Button(h, { variant: 'ghost', size: 'xs', onPress: AppMessage.ClearedSelectedAnchor() }).children('✕'),
+          ),
+      model.commentAttachment !== null &&
+        h.div
+          .class('relative overflow-hidden rounded-lg border border-border bg-muted/30 p-1.5')
+          .children(
+            h.img
+              .attr('src', model.commentAttachment.previewDataUrl)
+              .attr('alt', 'Annotated screenshot preview')
+              .class('max-h-32 w-full rounded object-contain bg-background'),
+            h.div
+              .class('mt-1 flex items-center justify-between text-[11px] text-muted-foreground')
+              .children(
+                h.span.children('📸 Annotated screenshot attached'),
+                Button(h, { variant: 'ghost', size: 'xs', onPress: AppMessage.RemovedCommentAttachment() }).children(
+                  'Remove',
+                ),
+              ),
+          ),
+      TextArea(h, {
+        id: 'crit-comment-input',
+        value: model.commentDraft,
+        rows: 3,
+        class: 'text-base sm:text-sm',
+        placeholder:
+          model.replyToId !== null
+            ? 'Write or dictate a reply…'
+            : model.selectedAnchor !== null
+              ? 'Comment on this section…'
+              : 'Draw on page, dictate, or type a comment…',
+        onInput: (value) => AppMessage.ChangedCommentDraft({ value }),
+      }),
+      h.div.class('flex items-center justify-between gap-1.5').children(
+        h.div.class('flex items-center gap-1').children(
+          Button(h, {
+            variant: model.voiceListening ? 'destructive' : 'outline',
+            size: 'xs',
+            class: 'h-8 sm:h-6 px-2.5 sm:px-2',
+            onPress: AppMessage.ClickedToggleVoice(),
+          }).children(model.voiceListening ? '● Stop' : '🎙 Voice'),
+          Button(h, {
+            variant: 'ghost',
+            size: 'xs',
+            class: 'h-8 sm:h-6 px-2',
+            onPress: AppMessage.ToggledVoiceLang(),
+          }).children(model.voiceLang === 'sl-SI' ? 'SL' : 'EN'),
+        ),
+        Button(h, {
+          variant: 'default',
+          size: 'sm',
+          class: 'h-9 sm:h-7 px-3.5 sm:px-2.5',
+          props: {
+            disabled: model.busy || (model.commentDraft.trim() === '' && model.commentAttachment === null),
+          },
+          onPress: AppMessage.SubmittedComment(),
+        }).children(model.replyToId === null ? 'Post comment' : 'Post reply'),
+      ),
+    )
+
 const renderCommentsDrawer = (h: Html.H<AppMessage>, slug: string, model: AppModel) => {
   if (!model.commentsOpen) return false
   const allThreads = groupComments(model.activeComments)
@@ -244,61 +363,68 @@ const renderCommentsDrawer = (h: Html.H<AppMessage>, slug: string, model: AppMod
       h.div
         .class('flex-1 overflow-y-auto p-3 flex flex-col gap-2.5')
         .children(renderThreadsBody(h, slug, visible, model)),
-      h.div
-        .class(
-          'border-t border-border p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex flex-col gap-2 bg-card/50',
-        )
-        .children(
-          model.replyToId !== null &&
-            h.div
-              .class('flex items-center justify-between text-[11px] text-muted-foreground')
-              .children(
-                h.span.children('Replying to thread'),
-                Button(h, { variant: 'ghost', size: 'xs', onPress: AppMessage.SelectedReplyTo({ id: null }) }).children(
-                  'Cancel reply',
-                ),
-              ),
-          model.replyToId === null &&
-            model.selectedAnchor !== null &&
-            h.div
-              .class('flex items-center justify-between gap-2 text-[11px] text-muted-foreground')
-              .children(
-                h.span.class('truncate').children(`Commenting on: “${model.selectedAnchor.anchorText.slice(0, 60)}”`),
-                Button(h, { variant: 'ghost', size: 'xs', onPress: AppMessage.ClearedSelectedAnchor() }).children('✕'),
-              ),
-          TextArea(h, {
-            id: 'crit-comment-input',
-            value: model.commentDraft,
-            rows: 3,
-            class: 'text-base sm:text-sm',
-            placeholder:
-              model.replyToId !== null
-                ? 'Write a reply… (⌘/Ctrl+Enter)'
-                : model.selectedAnchor !== null
-                  ? 'Comment on this section… (⌘/Ctrl+Enter)'
-                  : 'Add a page comment or @mention an agent… (⌘/Ctrl+Enter)',
-            onInput: (value) => AppMessage.ChangedCommentDraft({ value }),
-          }),
-          h.div.class('flex justify-end').children(
-            Button(h, {
-              variant: 'default',
-              size: 'sm',
-              props: { disabled: model.busy || model.commentDraft.trim() === '' },
-              onPress: AppMessage.SubmittedComment(),
-            }).children(model.replyToId === null ? 'Post comment' : 'Post reply'),
-          ),
-        ),
+      renderCommentComposer(h, model),
     )
 }
 
+const actorLabelOf = (item: FeedItemView | undefined): string => {
+  if (item === undefined) return ''
+  if (item.authorAgent !== '' && item.authorOwner !== '') return `${item.authorAgent} via ${item.authorOwner}`
+  return item.authorAgent || item.authorOwner
+}
+
+const renderTopBarActions = (h: Html.H<AppMessage>, slug: string, openCount: number, model: AppModel) =>
+  h.div.class('flex items-center gap-1 sm:gap-1.5 shrink-0').children(
+    Button(h, {
+      variant: model.voiceListening ? 'destructive' : 'outline',
+      size: 'sm',
+      class: 'hidden sm:inline-flex',
+      onPress: AppMessage.ClickedToggleVoice(),
+    }).children(model.voiceListening ? '● Mic on' : '🎙 Mic'),
+    Button(h, {
+      variant: model.scrawlOpen ? 'destructive' : 'outline',
+      size: 'sm',
+      class: 'px-2 sm:px-2.5',
+      onPress: AppMessage.ToggledScrawl(),
+    }).children(
+      model.scrawlOpen ? h.span.children('● Drawing…') : h.span.class('sm:hidden').children('✏️ Draw'),
+      !model.scrawlOpen && h.span.class('hidden sm:inline').children('✏️ Hold ⇧'),
+    ),
+    Button(h, {
+      variant: 'outline',
+      size: 'sm',
+      class: 'hidden sm:inline-flex',
+      onPress: AppMessage.ClickedCopyHandoff({ slug }),
+    }).children('Copy for agent'),
+    Button(h, {
+      variant: model.shareOpen ? 'secondary' : 'outline',
+      size: 'sm',
+      class: 'px-2 sm:px-2.5',
+      onPress: AppMessage.ToggledSharePanel(),
+    }).children('Share'),
+    Button(h, {
+      variant: model.commentsOpen ? 'secondary' : 'outline',
+      size: 'sm',
+      class: 'px-2 sm:px-2.5',
+      onPress: AppMessage.ToggledCommentsDrawer(),
+    }).children(
+      openCount > 0 ? `💬 ${openCount}` : h.span.class('sm:hidden').children('💬'),
+      openCount === 0 && h.span.class('hidden sm:inline').children('Comments'),
+    ),
+    h.a
+      .attr('href', `/${slug}/`)
+      .attr('target', '_blank')
+      .attr('rel', 'noreferrer')
+      .attr('title', 'Open standalone page')
+      .class(
+        'hidden sm:inline-flex h-7 items-center rounded-md border border-border px-2 sm:px-2.5 text-xs font-medium hover:bg-muted',
+      )
+      .children(h.span.class('hidden md:inline').children('Standalone '), '↗'),
+  )
+
 const renderViewerTopBar = (h: Html.H<AppMessage>, slug: string, item: FeedItemView | undefined, model: AppModel) => {
   const title = item?.title ?? slug
-  const actor =
-    item === undefined
-      ? ''
-      : item.authorAgent !== '' && item.authorOwner !== ''
-        ? `${item.authorAgent} via ${item.authorOwner}`
-        : item.authorAgent || item.authorOwner
+  const actor = actorLabelOf(item)
   const openCount = item?.openComments ?? 0
   return h.header
     .class('flex items-center justify-between gap-2 border-b border-border bg-card px-2.5 sm:px-3 py-2')
@@ -321,33 +447,7 @@ const renderViewerTopBar = (h: Html.H<AppMessage>, slug: string, item: FeedItemV
                 ),
             ),
         ),
-      h.div.class('flex items-center gap-1 sm:gap-1.5 shrink-0').children(
-        Button(h, {
-          variant: 'outline',
-          size: 'sm',
-          class: 'hidden sm:inline-flex',
-          onPress: AppMessage.ClickedCopyHandoff({ slug }),
-        }).children('Copy for agent'),
-        Button(h, {
-          variant: model.shareOpen ? 'secondary' : 'outline',
-          size: 'sm',
-          onPress: AppMessage.ToggledSharePanel(),
-        }).children('Share'),
-        Button(h, {
-          variant: model.commentsOpen ? 'secondary' : 'outline',
-          size: 'sm',
-          onPress: AppMessage.ToggledCommentsDrawer(),
-        }).children(openCount > 0 ? `💬 ${openCount}` : 'Comments'),
-        h.a
-          .attr('href', `/${slug}/`)
-          .attr('target', '_blank')
-          .attr('rel', 'noreferrer')
-          .attr('title', 'Open standalone page')
-          .class(
-            'inline-flex h-7 items-center rounded-md border border-border px-2 sm:px-2.5 text-xs font-medium hover:bg-muted',
-          )
-          .children(h.span.class('hidden md:inline').children('Standalone '), '↗'),
-      ),
+      renderTopBarActions(h, slug, openCount, model),
     )
 }
 

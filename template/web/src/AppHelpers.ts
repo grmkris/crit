@@ -4,6 +4,7 @@ import { Effect, Option, Queue, Schema, Stream } from 'effect'
 import { activeItemOf, AppMessage, type AppModel, urlStateOf } from './AppModel.ts'
 import { LoadFeed, SyncUrlCmd } from './Commands.ts'
 import { bindComposeFileEvents } from './ComposeFiles.ts'
+import { finishScrawlOverlay, isScrawlHoldMode, isScrawlOpen, recordPointerPosition } from './ScrawlAnnotator.ts'
 import { readLocationUrlState, type UrlState } from './UrlState.ts'
 
 const isTypingTarget = (target: EventTarget | null): boolean => {
@@ -20,14 +21,40 @@ const FrameSelectAnchor = Schema.Struct({
 })
 const decodeFrameSelectAnchor = Schema.decodeUnknownOption(FrameSelectAnchor)
 
+const ScrawlAutoPostDetail = Schema.Struct({
+  base64: Schema.NullOr(Schema.String),
+  contentType: Schema.Literals(['image/jpeg', 'image/png', 'image/webp']),
+  anchorText: Schema.String,
+  spokenText: Schema.String,
+})
+const decodeScrawlAutoPost = Schema.decodeUnknownOption(ScrawlAutoPostDetail)
+
+const ScrawlAttachDetail = Schema.Struct({
+  base64: Schema.String,
+  contentType: Schema.Literals(['image/jpeg', 'image/png', 'image/webp']),
+  anchorText: Schema.String,
+})
+const decodeScrawlAttach = Schema.decodeUnknownOption(ScrawlAttachDetail)
+
+const TextDetail = Schema.Struct({ value: Schema.String })
+const decodeTextDetail = Schema.decodeUnknownOption(TextDetail)
+
+const ErrorDetail = Schema.Struct({ message: Schema.String })
+const decodeErrorDetail = Schema.decodeUnknownOption(ErrorDetail)
+
+const VoiceStateDetail = Schema.Struct({ listening: Schema.Boolean })
+const decodeVoiceState = Schema.decodeUnknownOption(VoiceStateDetail)
+
 const tryInputShortcut = (ev: KeyboardEvent, queue: Queue.Enqueue<AppMessage>): boolean => {
-  if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') {
-    if (ev.target instanceof HTMLTextAreaElement && ev.target.id === 'crit-comment-input') {
+  if (ev.target instanceof HTMLTextAreaElement && ev.target.id === 'crit-comment-input') {
+    if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
       ev.preventDefault()
       Queue.offerUnsafe(queue, AppMessage.SubmittedComment())
+      return true
     }
-    return true
+    return false
   }
+  if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') return true
   if (ev.key === 'Enter' && ev.target instanceof HTMLInputElement && ev.target.id === 'feed-search') {
     ev.preventDefault()
     Queue.offerUnsafe(queue, AppMessage.SubmittedSearch())
@@ -36,34 +63,55 @@ const tryInputShortcut = (ev: KeyboardEvent, queue: Queue.Enqueue<AppMessage>): 
   return false
 }
 
-const focusSearchInput = (): void => {
-  const input = document.getElementById('feed-search')
-  if (input instanceof HTMLInputElement) input.focus()
+const focusInputById = (id: string): void => {
+  const el = document.getElementById(id)
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.focus()
+}
+
+const canStartShiftScrawl = (target: EventTarget | null): boolean => {
+  if (isScrawlOpen()) return false
+  if (isTypingTarget(target) || isTypingTarget(document.activeElement)) return false
+  const frame = document.getElementById('crit-viewer-frame')
+  return frame instanceof HTMLIFrameElement && frame.getBoundingClientRect().width > 0
+}
+
+const onShiftKeyUp = (ev: KeyboardEvent): void => {
+  if (ev.key === 'Shift' && isScrawlHoldMode()) finishScrawlOverlay(false)
+}
+
+const onWindowPointerMove = (ev: PointerEvent): void => recordPointerPosition(ev.clientX, ev.clientY)
+
+const onWindowBlur = (): void => {
+  if (isScrawlHoldMode()) finishScrawlOverlay(false)
+}
+
+const tryGlobalShortcut = (ev: KeyboardEvent, queue: Queue.Enqueue<AppMessage>): void => {
+  if (ev.metaKey || ev.ctrlKey || ev.altKey) return
+  if (ev.key === 'Escape') {
+    Queue.offerUnsafe(queue, AppMessage.PressedShortcut({ key: 'Escape' }))
+    return
+  }
+  if (isTypingTarget(ev.target)) return
+  if (ev.key === '/') {
+    ev.preventDefault()
+    focusInputById('feed-search')
+    Queue.offerUnsafe(queue, AppMessage.PressedShortcut({ key: '/' }))
+  } else if (ev.key === 'n') {
+    ev.preventDefault()
+    Queue.offerUnsafe(queue, AppMessage.PressedShortcut({ key: 'n' }))
+  }
 }
 
 const makeKeyHandler =
   (queue: Queue.Enqueue<AppMessage>) =>
   (ev: KeyboardEvent): void => {
     if (tryInputShortcut(ev, queue)) return
-    if (ev.metaKey || ev.ctrlKey || ev.altKey) return
-    if (ev.key === 'Escape') {
-      Queue.offerUnsafe(queue, AppMessage.PressedShortcut({ key: 'Escape' }))
+    if (ev.key === 'Shift' && !ev.repeat && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+      if (canStartShiftScrawl(ev.target)) Queue.offerUnsafe(queue, AppMessage.StartedHoldScrawl())
       return
     }
-    if (isTypingTarget(ev.target)) return
-    if (ev.key === '/') {
-      ev.preventDefault()
-      focusSearchInput()
-      Queue.offerUnsafe(queue, AppMessage.PressedShortcut({ key: '/' }))
-    } else if (ev.key === 'n') {
-      ev.preventDefault()
-      Queue.offerUnsafe(queue, AppMessage.PressedShortcut({ key: 'n' }))
-    }
+    tryGlobalShortcut(ev, queue)
   }
-
-const makePopHandler = (queue: Queue.Enqueue<AppMessage>) => (): void => {
-  Queue.offerUnsafe(queue, AppMessage.SyncedFromUrl({ state: readLocationUrlState() }))
-}
 
 const makeMessageHandler =
   (queue: Queue.Enqueue<AppMessage>) =>
@@ -79,11 +127,111 @@ const makeMessageHandler =
         anchorText: parsed.anchorText,
       }),
     )
-    window.requestAnimationFrame(() => {
-      const box = document.getElementById('crit-comment-input')
-      if (box instanceof HTMLTextAreaElement) box.focus()
-    })
+    window.requestAnimationFrame(() => focusInputById('crit-comment-input'))
   }
+
+const bindViewerFrameBridge = (queue: Queue.Enqueue<AppMessage>): (() => void) => {
+  let boundWin: Window | null = null
+  let boundEl: HTMLIFrameElement | null = null
+  const onPointerMove = (ev: PointerEvent): void => {
+    if (boundEl === null) return
+    const r = boundEl.getBoundingClientRect()
+    recordPointerPosition(r.left + ev.clientX, r.top + ev.clientY)
+  }
+  const onKeyDown = (ev: KeyboardEvent): void => {
+    if (ev.key === 'Shift' && !ev.repeat && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+      if (!isTypingTarget(ev.target) && canStartShiftScrawl(null)) {
+        Queue.offerUnsafe(queue, AppMessage.StartedHoldScrawl())
+      }
+    }
+  }
+  const unbind = (): void => {
+    if (boundWin === null) return
+    try {
+      boundWin.removeEventListener('keydown', onKeyDown)
+      boundWin.removeEventListener('keyup', onShiftKeyUp)
+      boundWin.removeEventListener('pointermove', onPointerMove)
+    } catch {
+      // Frame navigated away
+    }
+    boundWin = null
+    boundEl = null
+  }
+  const bind = (): void => {
+    const frame = document.getElementById('crit-viewer-frame')
+    const win = frame instanceof HTMLIFrameElement ? frame.contentWindow : null
+    if (win === boundWin) return
+    unbind()
+    if (frame instanceof HTMLIFrameElement && win !== null) {
+      try {
+        win.addEventListener('keydown', onKeyDown)
+        win.addEventListener('keyup', onShiftKeyUp)
+        win.addEventListener('pointermove', onPointerMove, { passive: true })
+        boundWin = win
+        boundEl = frame
+      } catch {
+        // Cross-origin guard
+      }
+    }
+  }
+  const onLoad = (ev: Event): void => {
+    if (ev.target instanceof HTMLIFrameElement && ev.target.id === 'crit-viewer-frame') bind()
+  }
+  const observer = new MutationObserver(bind)
+  observer.observe(document.body, { childList: true, subtree: true })
+  document.addEventListener('load', onLoad, true)
+  bind()
+  return () => {
+    observer.disconnect()
+    document.removeEventListener('load', onLoad, true)
+    unbind()
+  }
+}
+
+const bindScrawlVoiceEvents = (queue: Queue.Enqueue<AppMessage>): (() => void) => {
+  const onAutoPost = (ev: Event): void => {
+    if (!(ev instanceof CustomEvent)) return
+    const detail = Option.getOrUndefined(decodeScrawlAutoPost(ev.detail))
+    if (detail !== undefined) Queue.offerUnsafe(queue, AppMessage.AutoPostScrawl(detail))
+  }
+  const onAttach = (ev: Event): void => {
+    if (!(ev instanceof CustomEvent)) return
+    const detail = Option.getOrUndefined(decodeScrawlAttach(ev.detail))
+    if (detail !== undefined) Queue.offerUnsafe(queue, AppMessage.AttachScrawlDraft(detail))
+  }
+  const onClosed = (): void => {
+    Queue.offerUnsafe(queue, AppMessage.ClosedScrawl())
+  }
+  const onError = (ev: Event): void => {
+    if (!(ev instanceof CustomEvent)) return
+    const detail = Option.getOrUndefined(decodeErrorDetail(ev.detail))
+    if (detail !== undefined) Queue.offerUnsafe(queue, AppMessage.FailedAction({ message: detail.message }))
+  }
+  const onTranscript = (ev: Event): void => {
+    if (!(ev instanceof CustomEvent)) return
+    const detail = Option.getOrUndefined(decodeTextDetail(ev.detail))
+    if (detail !== undefined) Queue.offerUnsafe(queue, AppMessage.ChangedCommentDraft({ value: detail.value }))
+  }
+  const onVoiceState = (ev: Event): void => {
+    if (!(ev instanceof CustomEvent)) return
+    const detail = Option.getOrUndefined(decodeVoiceState(ev.detail))
+    if (detail !== undefined) Queue.offerUnsafe(queue, AppMessage.ChangedVoiceState({ listening: detail.listening }))
+  }
+  window.addEventListener('crit:scrawl-autopost', onAutoPost)
+  window.addEventListener('crit:scrawl-attach', onAttach)
+  window.addEventListener('crit:scrawl-closed', onClosed)
+  window.addEventListener('crit:scrawl-error', onError)
+  window.addEventListener('crit:voice-transcript', onTranscript)
+  window.addEventListener('crit:voice-state', onVoiceState)
+  return () => {
+    window.removeEventListener('crit:scrawl-autopost', onAutoPost)
+    window.removeEventListener('crit:scrawl-attach', onAttach)
+    window.removeEventListener('crit:scrawl-closed', onClosed)
+    window.removeEventListener('crit:scrawl-error', onError)
+    window.removeEventListener('crit:voice-transcript', onTranscript)
+    window.removeEventListener('crit:voice-state', onVoiceState)
+  }
+}
 
 export const shortcutSubscription = () =>
   Subscription.make(
@@ -92,21 +240,32 @@ export const shortcutSubscription = () =>
       Effect.acquireRelease(
         Effect.sync(() => {
           const onKey = makeKeyHandler(queue)
-          const onPop = makePopHandler(queue)
+          const onPop = (): void => {
+            Queue.offerUnsafe(queue, AppMessage.SyncedFromUrl({ state: readLocationUrlState() }))
+          }
           const onMessage = makeMessageHandler(queue)
+          const unbindFrame = bindViewerFrameBridge(queue)
+          const unbindScrawl = bindScrawlVoiceEvents(queue)
           const unbindFiles = bindComposeFileEvents(queue)
           window.addEventListener('keydown', onKey)
+          window.addEventListener('keyup', onShiftKeyUp)
+          window.addEventListener('pointermove', onWindowPointerMove, { passive: true })
+          window.addEventListener('blur', onWindowBlur)
           window.addEventListener('popstate', onPop)
           window.addEventListener('message', onMessage)
-          return { onKey, onPop, onMessage, unbindFiles }
-        }),
-        ({ onKey, onPop, onMessage, unbindFiles }) =>
-          Effect.sync(() => {
+          return () => {
+            unbindFrame()
+            unbindScrawl()
+            unbindFiles()
             window.removeEventListener('keydown', onKey)
+            window.removeEventListener('keyup', onShiftKeyUp)
+            window.removeEventListener('pointermove', onWindowPointerMove)
+            window.removeEventListener('blur', onWindowBlur)
             window.removeEventListener('popstate', onPop)
             window.removeEventListener('message', onMessage)
-            unbindFiles()
-          }),
+          }
+        }),
+        (cleanup) => Effect.sync(cleanup),
       ),
     ),
   )
@@ -155,3 +314,47 @@ export const agentFieldPatch = (field: 'slug' | 'name' | 'owner', value: string)
   ...(field === 'name' ? { newAgentName: value } : {}),
   ...(field === 'owner' ? { newAgentOwner: value } : {}),
 })
+
+export const clearedFiltersModel = (model: AppModel): AppModel => ({
+  ...model,
+  needsReviewOnly: false,
+  channelFilter: null,
+  agentFilter: null,
+  ownerFilter: null,
+  searchQuery: '',
+  mobileNavOpen: false,
+  loading: true,
+})
+
+export const openedPostModel = (model: AppModel, slug: string, openComments: boolean): AppModel => ({
+  ...model,
+  activeSlug: slug,
+  commentsOpen: openComments,
+  shareOpen: false,
+  menuSlug: null,
+  activeComments: [],
+  selectedAnchor: null,
+  showResolvedComments: false,
+  confirmDeleteCommentId: null,
+  replyToId: null,
+})
+
+export const closedPostModel = (model: AppModel): AppModel => ({
+  ...model,
+  activeSlug: null,
+  commentsOpen: false,
+  shareOpen: false,
+  scrawlOpen: false,
+  voiceListening: false,
+  commentAttachment: null,
+  selectedAnchor: null,
+  confirmDeleteCommentId: null,
+  replyToId: null,
+})
+
+export const formatCommentBody = (rawText: string, attachmentUrl: string | null): string =>
+  attachmentUrl === null
+    ? rawText
+    : rawText === ''
+      ? `![Annotation](${attachmentUrl})`
+      : `${rawText}\n\n![Annotation](${attachmentUrl})`

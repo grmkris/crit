@@ -10,7 +10,7 @@ import { markdownOf, threadsFor } from './CommentApi.ts'
 import type { AgentThread } from './CommentModel.ts'
 import { commentsFor } from './CommentStore.ts'
 import { contentTypeOf } from './ContentType.ts'
-import { randomToken, sha256Hex } from './Crypto.ts'
+import { decodeBase64Bytes, randomToken, sha256Hex } from './Crypto.ts'
 import { type Env, hasTeam } from './Env.ts'
 import { attempt, mustDecode, refuse } from './Http.ts'
 import { parseTags } from './Meta.ts'
@@ -272,18 +272,6 @@ const choosePostSlug = Effect.fn('crit.feed.chooseSlug')(function* (
       .slice(0, 6) || '2'
   return `${base.slice(0, 72)}-${suffix}`
 })
-
-const decodeBase64Bytes = (raw: string): Uint8Array<ArrayBuffer> | undefined => {
-  try {
-    const clean = raw.replaceAll(/\s+/gu, '')
-    const bin = atob(clean)
-    const out = new Uint8Array(new ArrayBuffer(bin.length))
-    for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i)
-    return out
-  } catch {
-    return undefined
-  }
-}
 
 const storeBinaryFiles = Effect.fn('crit.feed.storeBinaryFiles')(function* (
   env: Env,

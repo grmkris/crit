@@ -7,23 +7,58 @@ import { guardHeaders, notFound, redirect } from './Http.ts'
 import type { ManifestEntry, PageView } from './Model.ts'
 import { manifestOf } from './Store.ts'
 
+const COMMENTS_TAG = '<script src="/lib/comments.js" defer></script>'
+const encoder = new TextEncoder()
+const decoder = new TextDecoder()
+
+const isHtmlEntry = (entry: ManifestEntry): boolean => entry.contentType.toLowerCase().startsWith('text/html')
+
+const injectCommentsScript = (html: string): string => {
+  if (/\/lib\/comments\.js\b/u.test(html)) return html
+  if (/<\/body>/iu.test(html)) return html.replace(/<\/body>/iu, `${COMMENTS_TAG}\n</body>`)
+  if (/<\/html>/iu.test(html)) return html.replace(/<\/html>/iu, `${COMMENTS_TAG}\n</html>`)
+  return `${html}\n${COMMENTS_TAG}`
+}
+
+const streamToText = async (body: ReadableStream | Uint8Array): Promise<string> => {
+  if (body instanceof Uint8Array) return decoder.decode(body)
+  return await new Response(body).text()
+}
+
 const fileHeaders = (entry: ManifestEntry): Record<string, string> => ({
   ...guardHeaders,
   'content-type': entry.contentType,
-  etag: etagOf(entry),
+  etag: isHtmlEntry(entry) ? `"${entry.sha256}-cm"` : etagOf(entry),
   'accept-ranges': 'bytes',
   // Revalidated on every use: a publish shows at once, and an unchanged file costs a 304.
   'cache-control': 'private, no-cache',
 })
 
+const serveInjectedHtml = Effect.fn('crit.serve.html')(function* (
+  request: Request,
+  env: Env,
+  entry: ManifestEntry,
+  headers: Record<string, string>,
+) {
+  const raw = yield* readBlobBody(env, entry.sha256)
+  if (raw === undefined) return notFound()
+  const html = injectCommentsScript(yield* Effect.promise(() => streamToText(raw)))
+  const bytes = encoder.encode(html)
+  headers['content-length'] = String(bytes.byteLength)
+  return new Response(request.method === 'HEAD' ? null : bytes, { status: 200, headers })
+})
+
 const fileOf = Effect.fn('crit.serve.file')(function* (request: Request, env: Env, entry: ManifestEntry) {
   const headers = fileHeaders(entry)
-  const answer = answerFor(request.headers, entry)
+  const inject = isHtmlEntry(entry) && request.headers.get('range') === null
+  const checkEntry = inject ? { ...entry, sha256: `${entry.sha256}-cm` } : entry
+  const answer = answerFor(request.headers, checkEntry)
   if (answer.kind === 'not_modified') return new Response(null, { status: 304, headers })
   if (answer.kind === 'precondition_failed') return new Response(null, { status: 412, headers })
   if (answer.kind === 'unsatisfiable') {
     return new Response(null, { status: 416, headers: { ...headers, 'content-range': `bytes */${entry.size}` } })
   }
+  if (inject) return yield* serveInjectedHtml(request, env, entry, headers)
   const part = answer.kind === 'part' ? answer.range : undefined
   if (part !== undefined) {
     headers['content-range'] = `bytes ${part.offset}-${part.offset + part.length - 1}/${entry.size}`

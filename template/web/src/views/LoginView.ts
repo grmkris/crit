@@ -12,9 +12,11 @@ const renderEmailRequestForm = (h: Html.H<AppMessage>, model: AppModel) =>
         h.span.class('text-xs font-medium text-muted-foreground').children('Team email'),
         TextInput(h, {
           type: 'email',
+          inputMode: 'email',
+          autoComplete: 'email',
           value: model.loginEmail,
           placeholder: 'you@domain.com',
-          class: 'h-9 text-base sm:text-sm',
+          class: 'h-10 sm:h-9 text-base sm:text-sm',
           onInput: (value) => AppMessage.ChangedLoginField({ field: 'email', value }),
         }),
       ),
@@ -22,7 +24,7 @@ const renderEmailRequestForm = (h: Html.H<AppMessage>, model: AppModel) =>
         .attr('type', 'submit')
         .prop('disabled', model.busy || model.loginEmail.trim() === '')
         .class(
-          'h-9 w-full rounded-lg border border-border bg-secondary px-4 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80 disabled:opacity-50 cursor-pointer',
+          'h-10 sm:h-9 w-full rounded-lg border border-border bg-secondary px-4 text-xs font-semibold text-secondary-foreground hover:bg-secondary/80 disabled:opacity-50 cursor-pointer',
         )
         .children(model.busy ? 'Sending…' : 'Send 6-digit code'),
     )
@@ -39,8 +41,10 @@ const renderEmailVerifyForm = (h: Html.H<AppMessage>, model: AppModel) =>
         h.span.class('text-xs font-medium text-muted-foreground').children('6-digit code'),
         TextInput(h, {
           value: model.loginCode,
+          inputMode: 'numeric',
+          autoComplete: 'one-time-code',
           placeholder: '123456',
-          class: 'h-10 font-mono text-center text-base tracking-widest',
+          class: 'h-11 sm:h-10 font-mono text-center text-base tracking-widest',
           onInput: (value) => AppMessage.ChangedLoginField({ field: 'code', value }),
         }),
       ),
@@ -48,13 +52,14 @@ const renderEmailVerifyForm = (h: Html.H<AppMessage>, model: AppModel) =>
         Button(h, {
           variant: 'outline',
           size: 'sm',
+          class: 'h-10 sm:h-8 px-3',
           onPress: AppMessage.ResetLoginCode(),
         }).children('Back'),
         h.button
           .attr('type', 'submit')
           .prop('disabled', model.busy || model.loginCode.trim() === '')
           .class(
-            'h-8 flex-1 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/85 disabled:opacity-50 cursor-pointer',
+            'h-10 sm:h-8 flex-1 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/85 disabled:opacity-50 cursor-pointer',
           )
           .children(model.busy ? 'Verifying…' : 'Verify & sign in'),
       ),

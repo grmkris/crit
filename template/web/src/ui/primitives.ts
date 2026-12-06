@@ -86,17 +86,22 @@ export const TextInput = <Msg>(
     readonly value: string
     readonly placeholder?: string | undefined
     readonly type?: string | undefined
+    readonly inputMode?: string | undefined
+    readonly autoComplete?: string | undefined
     readonly class?: string | undefined
     readonly onInput: (value: string) => Msg
   },
 ) => {
-  const el = h.input
+  let el = h.input
     .class(cn(inputClass, options.class))
     .prop('type', options.type ?? 'text')
     .prop('value', options.value)
     .on('input', ({ value }) => options.onInput(value))
-  const withId = options.id === undefined ? el : el.attr('id', options.id)
-  return options.placeholder === undefined ? withId : withId.attr('placeholder', options.placeholder)
+  if (options.id !== undefined) el = el.attr('id', options.id)
+  if (options.placeholder !== undefined) el = el.attr('placeholder', options.placeholder)
+  if (options.inputMode !== undefined) el = el.attr('inputmode', options.inputMode)
+  if (options.autoComplete !== undefined) el = el.attr('autocomplete', options.autoComplete)
+  return el
 }
 
 export const TextArea = <Msg>(

@@ -52,10 +52,7 @@ const renderMobileHeader = (h: Html.H<AppMessage>, model: AppModel) =>
     ),
     h.div
       .class('flex items-center gap-1.5 shrink-0')
-      .children(
-        Button(h, { variant: 'outline', size: 'sm', onPress: AppMessage.OpenedMcp() }).children('⚡ MCP'),
-        Button(h, { variant: 'default', size: 'sm', onPress: AppMessage.OpenedCompose() }).children('+ Post'),
-      ),
+      .children(Button(h, { variant: 'default', size: 'sm', onPress: AppMessage.OpenedCompose() }).children('+ Post')),
   )
 
 const renderFilterStrip = (h: Html.H<AppMessage>, model: AppModel) => {

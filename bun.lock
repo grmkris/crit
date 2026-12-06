@@ -55,6 +55,7 @@
         "clsx": "catalog:",
         "drizzle-orm": "catalog:",
         "effect": "catalog:",
+        "modern-screenshot": "catalog:",
         "pele": "catalog:",
         "tailwind-merge": "catalog:",
         "tailwindcss": "catalog:",
@@ -103,6 +104,7 @@
     "clsx": "2.1.1",
     "drizzle-orm": "1.0.0-rc.5",
     "effect": "4.1.5",
+    "modern-screenshot": "4.7.0",
     "pele": "1.13.0",
     "tailwind-merge": "3.7.1",
     "tailwindcss": "4.3.5",
@@ -751,6 +753,8 @@
     "magic-string": ["magic-string@1.4.5", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.6.0" } }, "sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w=="],
 
     "mime": ["mime@4.1.2", "", { "bin": { "mime": "bin/cli.js" } }, "sha512-ikRzZ2RwbUVDyL9SsU0f2Phcmav4yq5r8faH5ZZKHtOZrMBLnrQOrj0uvqZ5R1uQnj+RO7Wcklw/lAf81mP9LQ=="],
+
+    "modern-screenshot": ["modern-screenshot@4.7.0", "", {}, "sha512-9YxN+ddPSMMlhylOv25VHzXrl9u67QRxoh7+SEewGtgUw7t6hHTrjptSDJUSne9oG4Xk/h2cwG15nIt4Hc9ujg=="],
 
     "modern-tar": ["modern-tar@0.8.6", "", {}, "sha512-LYSks0tNVqbtez/9OB0YFP6qLRSqkdAxJWOQpVaR67lNTbj2zNLyYpowkRMia5lXLCZKzxwoxkxH2MbbBR2aEg=="],
 

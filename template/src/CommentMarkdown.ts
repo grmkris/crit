@@ -8,26 +8,31 @@ const when = (iso: string): string => iso.slice(0, 16).replace('T', ' ')
 const who = (comment: CommentView): string =>
   comment.authorKind === 'member' ? comment.author : `${comment.author} (${comment.authorKind})`
 
-/** A body keeps its lines, indented under its bullet. */
-const bodyOf = (comment: CommentView, indent: string): string =>
+/** A body keeps its lines, indented under its bullet; relative crit attachment URLs expand to absolute links for agents. */
+const bodyOf = (comment: CommentView, indent: string, linkBase: string | undefined): string =>
   comment.body
     .trim()
+    .replaceAll(
+      /(\]\()(\/_crit\/attachments\/[0-9a-f]{64}\.[a-z]+)(\))/gu,
+      (_, open: string, path: string, close: string) =>
+        `${open}${linkBase === undefined ? path : `${linkBase}${path}`}${close}`,
+    )
     .split('\n')
     .map((line) => `${indent}  ${line}`)
     .join('\n')
 
-const comment = (item: CommentView, indent: string): string =>
-  `${indent}- **${who(item)}**, ${when(item.createdAt)}:\n${bodyOf(item, indent)}`
+const comment = (item: CommentView, indent: string, linkBase: string | undefined): string =>
+  `${indent}- **${who(item)}**, ${when(item.createdAt)}:\n${bodyOf(item, indent, linkBase)}`
 
-const thread = (item: AgentThread): string => {
+const thread = (item: AgentThread, linkBase: string | undefined): string => {
   const state = item.root.status === 'open' ? 'open' : `resolved by ${item.root.statusBy ?? 'someone'}`
   const anchor = oneLine(item.root.anchorText) === '' ? item.root.anchor : oneLine(item.root.anchorText)
   return [
     `### "${anchor.slice(0, 160)}" [${state}]`,
     `thread \`${item.root.id}\``,
     '',
-    comment(item.root, ''),
-    ...item.replies.map((reply) => comment(reply, '  ')),
+    comment(item.root, '', linkBase),
+    ...item.replies.map((reply) => comment(reply, '  ', linkBase)),
   ].join('\n')
 }
 
@@ -46,7 +51,7 @@ export const threadsMarkdown = (threads: ReadonlyArray<AgentThread>, linkBase: s
       ...own.filter((item) => item.root.status === 'open'),
       ...own.filter((item) => item.root.status !== 'open'),
     ]
-    return `## ${title}${removed}${link}\n\n${ordered.map(thread).join('\n\n')}`
+    return `## ${title}${removed}${link}\n\n${ordered.map((t) => thread(t, linkBase)).join('\n\n')}`
   })
   const reply =
     'Reply with the `comment_reply` tool, or with `bun run comments reply <thread> "…"` in the repository. People resolve threads; agents do not.'

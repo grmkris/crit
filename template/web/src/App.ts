@@ -2,8 +2,12 @@
 import { Html } from '@effect/ui/html'
 import {
   agentFieldPatch,
+  clearedFiltersModel,
+  closedPostModel,
   composePatch,
   feedFiltersEqual,
+  formatCommentBody,
+  openedPostModel,
   parseCsv,
   reloadFeed,
   shortcutSubscription,
@@ -24,7 +28,10 @@ import {
 import {
   AddCommentCmd,
   ApplyComposeFormatCmd,
+  AutoPostScrawlCmd,
   ClearPasswordCmd,
+  ControlScrawlCmd,
+  ControlVoiceCmd,
   CopyTextCmd,
   CreatePostCmd,
   CreateShareLinkCmd,
@@ -43,6 +50,7 @@ import {
   SetPasswordCmd,
   SetVisibilityCmd,
   TriggerAttachPickerCmd,
+  UploadCommentAttachmentCmd,
 } from './Commands.ts'
 import { readLocationUrlState } from './UrlState.ts'
 import { renderChannelRail, renderMobileChannelDrawer } from './views/ChannelRail.ts'
@@ -166,46 +174,25 @@ export const App = Html.component({
       return $.set(next).run(syncUrl(next), reloadFeed(next))
     },
     ClearedFilters: ($) => {
-      const next: AppModel = {
-        ...$.model,
-        needsReviewOnly: false,
-        channelFilter: null,
-        agentFilter: null,
-        ownerFilter: null,
-        searchQuery: '',
-        mobileNavOpen: false,
-        loading: true,
-      }
+      const next = clearedFiltersModel($.model)
       return $.set(next).run(syncUrl(next), reloadFeed(next))
     },
     ClickedRefresh: ($) => $.evolve({ loading: true }).run(LoadMe.make({}), reloadFeed($.model)),
     ToggledCardMenu: ($, { slug }) => $.evolve({ menuSlug: slug }),
     OpenedPost: ($, { slug, openComments }) => {
-      const next: AppModel = {
-        ...$.model,
-        activeSlug: slug,
-        commentsOpen: openComments,
-        shareOpen: false,
-        menuSlug: null,
-        activeComments: [],
-        selectedAnchor: null,
-        showResolvedComments: false,
-        confirmDeleteCommentId: null,
-        replyToId: null,
-      }
+      const next = openedPostModel($.model, slug, openComments)
       return $.set(next).run(syncUrl(next), LoadComments.make({ slug }))
     },
     ClosedPost: ($) => {
-      const next: AppModel = {
-        ...$.model,
-        activeSlug: null,
-        commentsOpen: false,
-        shareOpen: false,
-        selectedAnchor: null,
-        confirmDeleteCommentId: null,
-        replyToId: null,
-      }
-      return $.set(next).run(syncUrl(next), reloadFeed(next))
+      const wasScrawl = $.model.scrawlOpen
+      const wasVoice = $.model.voiceListening
+      const next = closedPostModel($.model)
+      return $.set(next).run(
+        ...(wasScrawl ? [ControlScrawlCmd.make({ open: false, holdMode: false, currentDraft: '' })] : []),
+        ...(wasVoice ? [ControlVoiceCmd.make({ action: 'stop' })] : []),
+        syncUrl(next),
+        reloadFeed(next),
+      )
     },
     SyncedFromUrl: ($, { state }) => {
       const filtersChanged = !feedFiltersEqual($.model, state)
@@ -262,17 +249,77 @@ export const App = Html.component({
           )
         : $.evolve({ confirmDeleteCommentId: commentId }),
     ToggledSharePanel: ($) => $.evolve({ shareOpen: !$.model.shareOpen }),
+    ToggledScrawl: ($) => {
+      const nextOpen = !$.model.scrawlOpen
+      return $.evolve({ scrawlOpen: nextOpen, error: null }).run(
+        ControlScrawlCmd.make({ open: nextOpen, holdMode: false, currentDraft: $.model.commentDraft }),
+      )
+    },
+    StartedHoldScrawl: ($) => {
+      if ($.model.scrawlOpen || $.model.activeSlug === null) return $
+      return $.evolve({ scrawlOpen: true, error: null }).run(
+        ControlScrawlCmd.make({ open: true, holdMode: true, currentDraft: $.model.commentDraft }),
+      )
+    },
+    ClosedScrawl: ($) => $.evolve({ scrawlOpen: false }),
+    AutoPostScrawl: ($, { base64, contentType, anchorText, spokenText }) => {
+      const slug = $.model.activeSlug
+      if (slug === null) return $.evolve({ scrawlOpen: false })
+      const next: AppModel = {
+        ...$.model,
+        scrawlOpen: false,
+        commentsOpen: true,
+        busy: true,
+        commentDraft: '',
+        commentAttachment: null,
+        error: null,
+      }
+      return $.set(next).run(
+        syncUrl(next, true),
+        AutoPostScrawlCmd.make({
+          slug,
+          base64,
+          contentType,
+          anchor: $.model.selectedAnchor?.anchor ?? 'post',
+          anchorText: anchorText || $.model.selectedAnchor?.anchorText || '',
+          spokenText,
+        }),
+      )
+    },
+    AttachScrawlDraft: ($, { base64, contentType, anchorText }) =>
+      $.evolve({ scrawlOpen: false, commentsOpen: true, busy: true, error: null }).run(
+        UploadCommentAttachmentCmd.make({ base64, contentType, anchorText }),
+      ),
+    UploadedCommentAttachment: ($, { url, previewDataUrl, anchorText }) =>
+      $.evolve({
+        busy: false,
+        commentsOpen: true,
+        commentAttachment: { url, previewDataUrl },
+        selectedAnchor: $.model.selectedAnchor ?? (anchorText === '' ? null : { anchor: 'post', anchorText }),
+        toast: 'Screenshot attached — type or dictate a note and tap Post.',
+      }),
+    RemovedCommentAttachment: ($) => $.evolve({ commentAttachment: null }),
+    ClickedToggleVoice: ($) => $.run(ControlVoiceCmd.make({ action: 'toggle', currentDraft: $.model.commentDraft })),
+    ChangedVoiceState: ($, { listening }) => $.evolve({ voiceListening: listening }),
+    ToggledVoiceLang: ($) => {
+      const nextLang = $.model.voiceLang === 'en-US' ? 'sl-SI' : 'en-US'
+      return $.evolve({ voiceLang: nextLang }).run(ControlVoiceCmd.make({ action: 'lang', lang: nextLang }))
+    },
     ChangedCommentDraft: ($, { value }) => $.evolve({ commentDraft: value }),
     SelectedReplyTo: ($, { id }) => $.evolve({ replyToId: id, confirmDeleteCommentId: null }),
     SubmittedComment: ($) => {
       const slug = $.model.activeSlug
-      const body = $.model.commentDraft.trim()
-      if (slug === null || body === '') return $
+      const rawText = $.model.commentDraft.trim()
+      const att = $.model.commentAttachment
+      if (slug === null || (rawText === '' && att === null)) return $
+      const body = formatCommentBody(rawText, att?.url ?? null)
       const parent =
         $.model.replyToId === null ? undefined : $.model.activeComments.find((c) => c.id === $.model.replyToId)
       const anchor = parent?.anchor ?? $.model.selectedAnchor?.anchor ?? 'post'
       const anchorText = parent?.anchorText ?? $.model.selectedAnchor?.anchorText ?? ''
-      return $.evolve({ busy: true, error: null }).run(
+      const stopVoice = $.model.voiceListening ? [ControlVoiceCmd.make({ action: 'stop' })] : []
+      return $.evolve({ busy: true, voiceListening: false, error: null }).run(
+        ...stopVoice,
         AddCommentCmd.make({ slug, body, parentId: $.model.replyToId, anchor, anchorText }),
       )
     },
@@ -280,6 +327,7 @@ export const App = Html.component({
       $.evolve({
         busy: false,
         commentDraft: '',
+        commentAttachment: null,
         replyToId: null,
         confirmDeleteCommentId: null,
         toast: 'Comments updated.',

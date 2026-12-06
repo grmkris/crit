@@ -45,6 +45,20 @@ export const randomCode6 = (): string => {
   return String((buf[0] ?? 0) % 1_000_000).padStart(6, '0')
 }
 
+/** Decodes standard base64 (optionally prefixed with a `data:...;base64,` header) into bytes, or undefined. */
+export const decodeBase64Bytes = (raw: string): Uint8Array<ArrayBuffer> | undefined => {
+  const clean = raw.replace(/^data:[^;]+;base64,/u, '').replaceAll(/\s+/gu, '')
+  if (clean.length === 0) return undefined
+  try {
+    const bin = atob(clean)
+    const out = new Uint8Array(new ArrayBuffer(bin.length))
+    for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i)
+    return out
+  } catch {
+    return undefined
+  }
+}
+
 /** Decodes an unpadded base64url string into bytes, or undefined on bad input. */
 const fromBase64Url = (text: string): Uint8Array<ArrayBuffer> | undefined => {
   const padded = text

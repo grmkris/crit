@@ -5,6 +5,7 @@
 import { Effect, Schema } from 'effect'
 import { listAgentTokens, mintAgentToken, revokeAgentToken } from './AgentAuth.ts'
 import { changeVisibility, clearPartnerPassword, keepPage, makeLink, revoke, setPartnerPassword } from './Api.ts'
+import { uploadCommentAttachment } from './CommentAttachments.ts'
 import { nameOf } from './Comments.ts'
 import { type Env, hasTeam } from './Env.ts'
 import { feedFilterFromUrl, publishBoardPost, readFeed, readPageDetail } from './Feed.ts'
@@ -121,34 +122,51 @@ const handleOAuthGrants = Effect.fn('crit.team.oauthGrants')(function* (
   return yield* refuse(405, 'method_not_allowed')
 })
 
+const handleStaticTeamRoute = Effect.fn('crit.teamApi.static')(function* (
+  request: Request,
+  env: Env,
+  url: URL,
+  rest: string,
+  email: string,
+  member: string,
+) {
+  if (rest === '/me' && request.method === 'GET') {
+    return json({
+      email,
+      name: member,
+      title: env.TITLE,
+      lead: env.LEAD,
+      origin: url.origin,
+      publicPages: env.PUBLIC_PAGES === 'on',
+      sharing: env.OUTSIDERS !== 'none',
+      teamAuth: hasTeam(env),
+    })
+  }
+  if (rest === '/feed' && request.method === 'GET') {
+    return json(yield* readFeed(env, feedFilterFromUrl(url), false))
+  }
+  if (rest === '/posts' && request.method === 'POST') {
+    yield* fromHere(request, url)
+    const input = yield* bodyOf(request, decodePost, 'invalid_post')
+    return json(yield* publishBoardPost(env, input, undefined, member), 201)
+  }
+  if (rest === '/comment-attachments' && request.method === 'POST') {
+    yield* fromHere(request, url)
+    return yield* uploadCommentAttachment(request, env)
+  }
+  return undefined
+})
+
 /** Handles `/_crit/api/*` for a signed-in member, or returns `undefined` when the path is not a team API route. */
 export const teamApi = (request: Request, env: Env, url: URL, email: string) => {
   if (!url.pathname.startsWith('/_crit/api/')) return undefined
   const member = nameOf(env, email)
   const rest = url.pathname.slice('/_crit/api'.length)
   return Effect.gen(function* () {
-    if (rest === '/me' && request.method === 'GET') {
-      return json({
-        email,
-        name: member,
-        title: env.TITLE,
-        lead: env.LEAD,
-        origin: url.origin,
-        publicPages: env.PUBLIC_PAGES === 'on',
-        sharing: env.OUTSIDERS !== 'none',
-        teamAuth: hasTeam(env),
-      })
-    }
+    const staticRes = yield* handleStaticTeamRoute(request, env, url, rest, email, member)
+    if (staticRes !== undefined) return staticRes
     const grantMatch = /^\/oauth\/grants(?:\/([^/]+))?$/u.exec(rest)
     if (grantMatch !== null) return yield* handleOAuthGrants(request, env, url, grantMatch[1])
-    if (rest === '/feed' && request.method === 'GET') {
-      return json(yield* readFeed(env, feedFilterFromUrl(url), false))
-    }
-    if (rest === '/posts' && request.method === 'POST') {
-      yield* fromHere(request, url)
-      const input = yield* bodyOf(request, decodePost, 'invalid_post')
-      return json(yield* publishBoardPost(env, input, undefined, member), 201)
-    }
     const tokenMatch = /^\/tokens(?:\/([0-9a-f-]{36}))?$/u.exec(rest)
     if (tokenMatch !== null) return yield* handleTokens(request, env, url, email, member, tokenMatch[1])
     const pageMatch =

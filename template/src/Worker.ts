@@ -12,6 +12,7 @@
 import { Effect, Option } from 'effect'
 import { api } from './Api.ts'
 import { handleAuth, verifyHumanSession } from './Auth.ts'
+import { serveCommentAttachment } from './CommentAttachments.ts'
 import { comments, commentsRest, guestOf, memberOf, nameOf } from './Comments.ts'
 import { tokenHash } from './Crypto.ts'
 import { type Env, hasTeam } from './Env.ts'
@@ -194,6 +195,8 @@ const route = Effect.fn('crit.route')(function* (request: Request, env: Env) {
   const mcpRoute = mcpAgentOf(path)
   if (mcpRoute !== undefined) return yield* mcp(request, env, url, mcpRoute.agentSlug)
   if (path.startsWith('/lib/')) return (reading(request) ? libFile(request, path) : undefined) ?? notHere()
+  const attachment = serveCommentAttachment(request, env, path)
+  if (attachment !== undefined) return yield* attachment
   if (path.startsWith('/s/')) return yield* shared(request, env, url)
   if (path.startsWith('/p/')) return yield* published(request, env, url)
   const partnerPost = /^\/_crit\/auth\/page\/([a-z0-9_][a-z0-9_-]{0,79})$/u.exec(path)

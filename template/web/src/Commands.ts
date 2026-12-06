@@ -4,7 +4,9 @@ import { Effect, Schema } from 'effect'
 import { Visibility } from '../../src/Model.ts'
 import { ApiClient, AuthRequiredError } from './ApiClient.ts'
 import { AppMessage, ComposeAttachmentSchema, ComposeFormatKind } from './AppModel.ts'
+import { closeScrawlOverlay, openScrawlOverlay } from './ScrawlAnnotator.ts'
 import { formatUrlState, UrlState } from './UrlState.ts'
+import { setVoiceLang, stopVoiceDictation, toggleVoiceDictation } from './VoiceDictation.ts'
 
 const errMsg = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause))
 
@@ -335,5 +337,127 @@ export const NotifyFrameCmd = Command.make(
         frame.contentWindow.postMessage(message, window.location.origin)
       }
       return AppMessage.ClearedFeedback()
+    }),
+)
+
+/** Uploads a Scrawl screenshot and attaches it to the open comment composer (used when drawing silently on touch). */
+export const UploadCommentAttachmentCmd = Command.make(
+  'UploadCommentAttachmentCmd',
+  {
+    args: {
+      base64: Schema.String,
+      contentType: Schema.Literals(['image/jpeg', 'image/png', 'image/webp']),
+      anchorText: Schema.String,
+    },
+  },
+  ({ base64, contentType, anchorText }) =>
+    runApi(
+      async () => {
+        const uploaded = await ApiClient.uploadCommentAttachment({ base64, contentType })
+        return {
+          url: uploaded.url,
+          previewDataUrl: `data:${contentType};base64,${base64}`,
+          anchorText,
+        }
+      },
+      (result) => AppMessage.UploadedCommentAttachment(result),
+    ),
+)
+
+/** Uploads an optional Scrawl screenshot and immediately posts the comment + image to the right sidebar. */
+export const AutoPostScrawlCmd = Command.make(
+  'AutoPostScrawlCmd',
+  {
+    args: {
+      slug: Schema.String,
+      base64: Schema.NullOr(Schema.String),
+      contentType: Schema.Literals(['image/jpeg', 'image/png', 'image/webp']),
+      anchor: Schema.String,
+      anchorText: Schema.String,
+      spokenText: Schema.String,
+    },
+  },
+  ({ slug, base64, contentType, anchor, anchorText, spokenText }) =>
+    runApi(
+      async () => {
+        let imgLine = ''
+        if (base64 !== null) {
+          const uploaded = await ApiClient.uploadCommentAttachment({ base64, contentType })
+          imgLine = `![Annotation](${uploaded.url})`
+        }
+        const text = spokenText.trim()
+        const body = imgLine === '' ? text : text === '' ? imgLine : `${text}\n\n${imgLine}`
+        await ApiClient.addComment({
+          slug,
+          body,
+          parentId: null,
+          anchor,
+          anchorText,
+        })
+      },
+      () => AppMessage.AddedComment({ slug }),
+    ),
+)
+
+/** Opens or closes the Scrawl drawing overlay on top of the active iframe. */
+export const ControlScrawlCmd = Command.make(
+  'ControlScrawlCmd',
+  { args: { open: Schema.Boolean, holdMode: Schema.Boolean, currentDraft: Schema.String } },
+  ({ open, holdMode, currentDraft }) =>
+    Effect.sync(() => {
+      if (typeof window === 'undefined' || typeof document === 'undefined') return AppMessage.ClearedFeedback()
+      if (!open) {
+        closeScrawlOverlay()
+        return AppMessage.ClearedFeedback()
+      }
+      openScrawlOverlay(
+        {
+          onAutoPost: (detail) => window.dispatchEvent(new CustomEvent('crit:scrawl-autopost', { detail })),
+          onAttachDraft: (detail) => window.dispatchEvent(new CustomEvent('crit:scrawl-attach', { detail })),
+          onClosed: () => window.dispatchEvent(new CustomEvent('crit:scrawl-closed')),
+          onError: (message) => window.dispatchEvent(new CustomEvent('crit:scrawl-error', { detail: { message } })),
+          onVoiceTranscript: (value) =>
+            window.dispatchEvent(new CustomEvent('crit:voice-transcript', { detail: { value } })),
+          onVoiceState: (listening) =>
+            window.dispatchEvent(new CustomEvent('crit:voice-state', { detail: { listening } })),
+        },
+        { holdMode },
+      )
+      return AppMessage.ClearedFeedback()
+    }),
+)
+
+/** Starts, stops, or switches language for live Web Speech dictation into `#crit-comment-input`. */
+export const ControlVoiceCmd = Command.make(
+  'ControlVoiceCmd',
+  {
+    args: {
+      action: Schema.Literals(['toggle', 'stop', 'lang']),
+      lang: Schema.optionalKey(Schema.Literals(['en-US', 'sl-SI'])),
+      currentDraft: Schema.optionalKey(Schema.String),
+    },
+  },
+  ({ action, lang, currentDraft }) =>
+    Effect.sync(() => {
+      if (typeof window === 'undefined' || typeof document === 'undefined') return AppMessage.ClearedFeedback()
+      if (action === 'stop') {
+        stopVoiceDictation()
+        return AppMessage.ChangedVoiceState({ listening: false })
+      }
+      if (action === 'lang' && lang !== undefined) {
+        setVoiceLang(lang)
+        return AppMessage.ClearedFeedback()
+      }
+      const listening = toggleVoiceDictation({
+        getBaseText: () => {
+          const box = document.getElementById('crit-comment-input')
+          return box instanceof HTMLTextAreaElement ? box.value : (currentDraft ?? '')
+        },
+        onTranscript: (value) => window.dispatchEvent(new CustomEvent('crit:voice-transcript', { detail: { value } })),
+        onStateChange: (active) =>
+          window.dispatchEvent(new CustomEvent('crit:voice-state', { detail: { listening: active } })),
+        onError: (message) => window.dispatchEvent(new CustomEvent('crit:scrawl-error', { detail: { message } })),
+      })
+      return AppMessage.ChangedVoiceState({ listening })
     }),
 )

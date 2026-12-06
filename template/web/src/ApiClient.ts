@@ -35,6 +35,13 @@ const PageCommentsPayload = Schema.Struct({
   comments: Schema.Array(CommentView),
 })
 
+const CommentAttachmentPayload = Schema.Struct({
+  url: Schema.String,
+  sha256: Schema.String,
+  contentType: Schema.Literals(['image/jpeg', 'image/png', 'image/webp']),
+  bytes: Schema.Int,
+})
+
 const PageEnvelope = Schema.Struct({ page: PageView })
 const decodeError = Schema.decodeUnknownOption(ErrorBody)
 
@@ -106,6 +113,14 @@ export const ApiClient = {
     requestJson(`/${encodeURIComponent(slug)}/_crit/comments/${encodeURIComponent(commentId)}`, CommentView, {
       method: 'PATCH',
       body: JSON.stringify({ status }),
+    }),
+  uploadCommentAttachment: (input: {
+    readonly base64: string
+    readonly contentType: 'image/jpeg' | 'image/png' | 'image/webp'
+  }) =>
+    requestJson('/_crit/api/comment-attachments', CommentAttachmentPayload, {
+      method: 'POST',
+      body: JSON.stringify(input),
     }),
   createPost: (input: {
     readonly title: string
