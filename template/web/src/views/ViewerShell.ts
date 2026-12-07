@@ -376,20 +376,20 @@ const actorLabelOf = (item: FeedItemView | undefined): string => {
 const renderTopBarActions = (h: Html.H<AppMessage>, slug: string, openCount: number, model: AppModel) =>
   h.div.class('flex items-center gap-1 sm:gap-1.5 shrink-0').children(
     Button(h, {
-      variant: model.voiceListening ? 'destructive' : 'outline',
+      variant: model.reviewMode ? 'destructive' : 'outline',
       size: 'sm',
       class: 'hidden sm:inline-flex',
-      onPress: AppMessage.ClickedToggleVoice(),
-    }).children(model.voiceListening ? '● Mic on' : '🎙 Mic'),
+      title: model.reviewMode
+        ? 'Stop review mode & microphone (hold Shift anywhere on page to draw)'
+        : 'Start review mode: turn on mic & enable Hold Shift to draw',
+      onPress: AppMessage.ClickedToggleReviewMode(),
+    }).children(model.reviewMode ? (model.voiceListening ? '● Stop · Hold ⇧' : '■ Stop · Hold ⇧') : '▶ Start'),
     Button(h, {
       variant: model.scrawlOpen ? 'destructive' : 'outline',
       size: 'sm',
-      class: 'px-2 sm:px-2.5',
+      class: 'sm:hidden px-2',
       onPress: AppMessage.ToggledScrawl(),
-    }).children(
-      model.scrawlOpen ? h.span.children('● Drawing…') : h.span.class('sm:hidden').children('✏️ Draw'),
-      !model.scrawlOpen && h.span.class('hidden sm:inline').children('✏️ Hold ⇧'),
-    ),
+    }).children(model.scrawlOpen ? '✓ Done' : '✏️ Draw'),
     Button(h, {
       variant: 'outline',
       size: 'sm',

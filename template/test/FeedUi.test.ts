@@ -11,6 +11,8 @@ import {
 } from '../web/src/AuthCommands.ts'
 import {
   AddCommentCmd,
+  ControlReviewModeCmd,
+  ControlScrawlCmd,
   CopyTextCmd,
   CreatePostCmd,
   LoadComments,
@@ -309,6 +311,69 @@ describe('@effect/ui crit coordination board', () => {
         .resolve(LoadFeed, AppMessage.LoadedFeed({ items: [], channels: ['ui'], agents: [], owners: ['Kris'] }))
       expect(story.model.composeAttachments).toEqual([])
       expect(story.model.composeOpen).toBe(false)
+    }).pipe(Effect.scoped, Effect.runSync)
+  })
+
+  it('gates Shift-hold scrawl behind explicit Start/Stop review mode and keeps trailing voice draft on Stop', () => {
+    Effect.gen(function* () {
+      const story = yield* bootStory(['ui'], ['Kris'])
+
+      story
+        .send(AppMessage.OpenedPost({ slug: 'ui-review', openComments: false }))
+        .resolve(SyncUrlCmd, AppMessage.ClearedFeedback())
+        .resolve(LoadComments, AppMessage.LoadedComments({ slug: 'ui-review', comments: [] }))
+
+      story.send(AppMessage.StartedHoldScrawl()).expectExact()
+      expect(story.model.reviewMode).toBe(false)
+      expect(story.model.scrawlOpen).toBe(false)
+
+      story
+        .send(AppMessage.ClickedToggleReviewMode())
+        .expectExact(ControlReviewModeCmd.make({ enabled: true, currentDraft: '' }))
+        .resolve(ControlReviewModeCmd, AppMessage.ChangedVoiceState({ listening: true }))
+      expect(story.model.reviewMode).toBe(true)
+      expect(story.model.voiceListening).toBe(true)
+
+      story
+        .send(AppMessage.StartedHoldScrawl())
+        .expectExact(ControlScrawlCmd.make({ open: true, holdMode: true, currentDraft: '' }))
+        .resolve(ControlScrawlCmd, AppMessage.ClearedFeedback())
+      expect(story.model.scrawlOpen).toBe(true)
+
+      story.send(AppMessage.ClosedScrawl())
+      expect(story.model.scrawlOpen).toBe(false)
+
+      story.send(AppMessage.ChangedCommentDraft({ value: 'Make the header spacing tighter' }))
+      story
+        .send(AppMessage.ClickedToggleReviewMode())
+        .expectExact(
+          ControlReviewModeCmd.make({ enabled: false, currentDraft: 'Make the header spacing tighter' }),
+          SyncUrlCmd.make({
+            state: { ...emptyUrlState, post: 'ui-review', comments: true },
+            replace: true,
+            title: 'ui-review · Crit Board',
+          }),
+        )
+        .resolve(ControlReviewModeCmd, AppMessage.ChangedVoiceState({ listening: false }))
+        .resolve(SyncUrlCmd, AppMessage.ClearedFeedback())
+
+      expect(story.model.reviewMode).toBe(false)
+      expect(story.model.voiceListening).toBe(false)
+      expect(story.model.commentsOpen).toBe(true)
+      expect(story.model.commentDraft).toBe('Make the header spacing tighter')
+
+      story.send(AppMessage.StartedHoldScrawl()).expectExact()
+      expect(story.model.scrawlOpen).toBe(false)
+
+      story
+        .send(AppMessage.ClickedToggleReviewMode())
+        .resolve(ControlReviewModeCmd, AppMessage.ChangedVoiceState({ listening: true }))
+      story
+        .send(AppMessage.PressedShortcut({ key: 'Escape' }))
+        .expectExact(ControlReviewModeCmd.make({ enabled: false, currentDraft: 'Make the header spacing tighter' }))
+        .resolve(ControlReviewModeCmd, AppMessage.ChangedVoiceState({ listening: false }))
+      expect(story.model.reviewMode).toBe(false)
+      expect(story.model.activeSlug).toBe('ui-review')
     }).pipe(Effect.scoped, Effect.runSync)
   })
 

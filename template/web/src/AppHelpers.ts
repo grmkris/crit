@@ -2,9 +2,15 @@
 import { Subscription } from '@effect/ui'
 import { Effect, Option, Queue, Schema, Stream } from 'effect'
 import { activeItemOf, AppMessage, type AppModel, urlStateOf } from './AppModel.ts'
-import { LoadFeed, SyncUrlCmd } from './Commands.ts'
+import { ControlReviewModeCmd, LoadComments, LoadFeed, SyncUrlCmd } from './Commands.ts'
 import { bindComposeFileEvents } from './ComposeFiles.ts'
-import { finishScrawlOverlay, isScrawlHoldMode, isScrawlOpen, recordPointerPosition } from './ScrawlAnnotator.ts'
+import {
+  finishScrawlOverlay,
+  isScrawlHoldMode,
+  isScrawlOpen,
+  isShiftDrawEnabled,
+  recordPointerPosition,
+} from './ScrawlAnnotator.ts'
 import { readLocationUrlState, type UrlState } from './UrlState.ts'
 
 const isTypingTarget = (target: EventTarget | null): boolean => {
@@ -75,6 +81,7 @@ const focusInputById = (id: string): void => {
 }
 
 const canStartShiftScrawl = (target: EventTarget | null): boolean => {
+  if (!isShiftDrawEnabled()) return false
   if (isScrawlOpen()) return false
   if (isTypingTarget(target) || isTypingTarget(document.activeElement)) return false
   const frame = document.getElementById('crit-viewer-frame')
@@ -294,7 +301,7 @@ const titleForModel = (model: AppModel): string => {
 export const syncUrl = (model: AppModel, replace = false) =>
   SyncUrlCmd.make({ state: urlStateOf(model), replace, title: titleForModel(model) })
 
-export const feedFiltersEqual = (model: AppModel, url: UrlState): boolean =>
+const feedFiltersEqual = (model: AppModel, url: UrlState): boolean =>
   model.needsReviewOnly === url.review &&
   model.channelFilter === url.channel &&
   model.agentFilter === url.agent &&
@@ -345,6 +352,9 @@ export const openedPostModel = (model: AppModel, slug: string, openComments: boo
   activeSlug: slug,
   commentsOpen: openComments,
   shareOpen: false,
+  reviewMode: false,
+  scrawlOpen: false,
+  voiceListening: false,
   menuSlug: null,
   activeComments: [],
   selectedAnchor: null,
@@ -358,6 +368,7 @@ export const closedPostModel = (model: AppModel): AppModel => ({
   activeSlug: null,
   commentsOpen: false,
   shareOpen: false,
+  reviewMode: false,
   scrawlOpen: false,
   voiceListening: false,
   commentAttachment: null,
@@ -365,6 +376,63 @@ export const closedPostModel = (model: AppModel): AppModel => ({
   confirmDeleteCommentId: null,
   replyToId: null,
 })
+
+export const stopReviewCmds = (model: AppModel) =>
+  model.reviewMode || model.scrawlOpen || model.voiceListening
+    ? [ControlReviewModeCmd.make({ enabled: false, currentDraft: '' })]
+    : []
+
+export const stoppedReviewTransition = (model: AppModel) => {
+  const commentsOpen = model.commentsOpen || model.commentDraft.trim() !== ''
+  const next: AppModel = {
+    ...model,
+    reviewMode: false,
+    scrawlOpen: false,
+    voiceListening: false,
+    commentsOpen,
+  }
+  const cmds = [
+    ControlReviewModeCmd.make({ enabled: false, currentDraft: model.commentDraft }),
+    ...(commentsOpen !== model.commentsOpen ? [syncUrl(next, true)] : []),
+  ]
+  return { next, cmds }
+}
+
+export const escapeOverlayPatch = (model: AppModel): Partial<AppModel> | null => {
+  if (model.composeOpen) return { composeOpen: false }
+  if (model.mcpOpen) return { mcpOpen: false, mintedAgent: null }
+  if (model.mobileNavOpen) return { mobileNavOpen: false }
+  if (model.createdLink !== null) return { createdLink: null }
+  if (model.menuSlug !== null) return { menuSlug: null }
+  return null
+}
+
+export const syncedUrlTransition = (model: AppModel, state: UrlState) => {
+  const filtersChanged = !feedFiltersEqual(model, state)
+  const postChanged = model.activeSlug !== state.post
+  const resetReview = postChanged || state.post === null
+  const next: AppModel = {
+    ...model,
+    needsReviewOnly: state.review,
+    channelFilter: state.channel,
+    agentFilter: state.agent,
+    ownerFilter: state.owner,
+    searchQuery: state.q,
+    activeSlug: state.post,
+    commentsOpen: state.post !== null && state.comments,
+    shareOpen: false,
+    mobileNavOpen: false,
+    ...(resetReview ? { reviewMode: false, scrawlOpen: false, voiceListening: false } : {}),
+    selectedAnchor: postChanged ? null : model.selectedAnchor,
+    loading: filtersChanged ? true : model.loading,
+  }
+  const cmds = [
+    ...(resetReview ? stopReviewCmds(model) : []),
+    ...(filtersChanged ? [reloadFeed(next)] : []),
+    ...(state.post !== null && (postChanged || state.comments) ? [LoadComments.make({ slug: state.post })] : []),
+  ]
+  return { next, cmds }
+}
 
 export const formatCommentBody = (rawText: string, attachmentUrl: string | null): string =>
   attachmentUrl === null

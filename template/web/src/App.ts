@@ -5,12 +5,15 @@ import {
   clearedFiltersModel,
   closedPostModel,
   composePatch,
-  feedFiltersEqual,
+  escapeOverlayPatch,
   formatCommentBody,
   openedPostModel,
   parseCsv,
   reloadFeed,
   shortcutSubscription,
+  stoppedReviewTransition,
+  stopReviewCmds,
+  syncedUrlTransition,
   syncUrl,
 } from './AppHelpers.ts'
 import { AppMessage, AppModel, handoffPromptOf, initialModel } from './AppModel.ts'
@@ -30,6 +33,7 @@ import {
   ApplyComposeFormatCmd,
   AutoPostScrawlCmd,
   ClearPasswordCmd,
+  ControlReviewModeCmd,
   ControlScrawlCmd,
   ControlVoiceCmd,
   CopyTextCmd,
@@ -109,7 +113,11 @@ export const App = Html.component({
       return $.set(next).run(...cmds)
     },
     ClickedLogout: ($) => $.evolve({ busy: true, mobileNavOpen: false }).run(LogoutCmd.make({})),
-    LoggedOut: ($) => $.set({ ...initialModel(), authRequired: true, loading: false, toast: 'Signed out.' }),
+    LoggedOut: ($) => {
+      const cmds = stopReviewCmds($.model)
+      const next: AppModel = { ...initialModel(), authRequired: true, loading: false, toast: 'Signed out.' }
+      return cmds.length === 0 ? $.set(next) : $.set(next).run(...cmds)
+    },
     LoadedMe: ($, { me }) => $.evolve({ me, authRequired: false }),
     LoadedFeed: ($, { items, channels, agents, owners }) =>
       $.evolve({
@@ -180,41 +188,17 @@ export const App = Html.component({
     ClickedRefresh: ($) => $.evolve({ loading: true }).run(LoadMe.make({}), reloadFeed($.model)),
     ToggledCardMenu: ($, { slug }) => $.evolve({ menuSlug: slug }),
     OpenedPost: ($, { slug, openComments }) => {
+      const cmds = stopReviewCmds($.model)
       const next = openedPostModel($.model, slug, openComments)
-      return $.set(next).run(syncUrl(next), LoadComments.make({ slug }))
+      return $.set(next).run(...cmds, syncUrl(next), LoadComments.make({ slug }))
     },
     ClosedPost: ($) => {
-      const wasScrawl = $.model.scrawlOpen
-      const wasVoice = $.model.voiceListening
+      const cmds = stopReviewCmds($.model)
       const next = closedPostModel($.model)
-      return $.set(next).run(
-        ...(wasScrawl ? [ControlScrawlCmd.make({ open: false, holdMode: false, currentDraft: '' })] : []),
-        ...(wasVoice ? [ControlVoiceCmd.make({ action: 'stop' })] : []),
-        syncUrl(next),
-        reloadFeed(next),
-      )
+      return $.set(next).run(...cmds, syncUrl(next), reloadFeed(next))
     },
     SyncedFromUrl: ($, { state }) => {
-      const filtersChanged = !feedFiltersEqual($.model, state)
-      const postChanged = $.model.activeSlug !== state.post
-      const next: AppModel = {
-        ...$.model,
-        needsReviewOnly: state.review,
-        channelFilter: state.channel,
-        agentFilter: state.agent,
-        ownerFilter: state.owner,
-        searchQuery: state.q,
-        activeSlug: state.post,
-        commentsOpen: state.post !== null && state.comments,
-        shareOpen: false,
-        mobileNavOpen: false,
-        selectedAnchor: postChanged ? null : $.model.selectedAnchor,
-        loading: filtersChanged ? true : $.model.loading,
-      }
-      const cmds = [
-        ...(filtersChanged ? [reloadFeed(next)] : []),
-        ...(state.post !== null && (postChanged || state.comments) ? [LoadComments.make({ slug: state.post })] : []),
-      ]
+      const { next, cmds } = syncedUrlTransition($.model, state)
       return cmds.length === 0 ? $.set(next) : $.set(next).run(...cmds)
     },
     ToggledCommentsDrawer: ($) => {
@@ -249,6 +233,16 @@ export const App = Html.component({
           )
         : $.evolve({ confirmDeleteCommentId: commentId }),
     ToggledSharePanel: ($) => $.evolve({ shareOpen: !$.model.shareOpen }),
+    ClickedToggleReviewMode: ($) => {
+      if ($.model.activeSlug === null) return $
+      if (!$.model.reviewMode) {
+        return $.evolve({ reviewMode: true, error: null }).run(
+          ControlReviewModeCmd.make({ enabled: true, currentDraft: $.model.commentDraft }),
+        )
+      }
+      const { next, cmds } = stoppedReviewTransition($.model)
+      return $.set(next).run(...cmds)
+    },
     ToggledScrawl: ($) => {
       const nextOpen = !$.model.scrawlOpen
       return $.evolve({ scrawlOpen: nextOpen, error: null }).run(
@@ -256,7 +250,7 @@ export const App = Html.component({
       )
     },
     StartedHoldScrawl: ($) => {
-      if ($.model.scrawlOpen || $.model.activeSlug === null) return $
+      if (!$.model.reviewMode || $.model.scrawlOpen || $.model.activeSlug === null) return $
       return $.evolve({ scrawlOpen: true, error: null }).run(
         ControlScrawlCmd.make({ open: true, holdMode: true, currentDraft: $.model.commentDraft }),
       )
@@ -317,11 +311,14 @@ export const App = Html.component({
         $.model.replyToId === null ? undefined : $.model.activeComments.find((c) => c.id === $.model.replyToId)
       const anchor = parent?.anchor ?? $.model.selectedAnchor?.anchor ?? 'post'
       const anchorText = parent?.anchorText ?? $.model.selectedAnchor?.anchorText ?? ''
-      const stopVoice = $.model.voiceListening ? [ControlVoiceCmd.make({ action: 'stop' })] : []
-      return $.evolve({ busy: true, voiceListening: false, error: null }).run(
-        ...stopVoice,
-        AddCommentCmd.make({ slug, body, parentId: $.model.replyToId, anchor, anchorText }),
-      )
+      const voiceCmds = $.model.voiceListening
+        ? [ControlVoiceCmd.make({ action: $.model.reviewMode ? 'reset' : 'stop' })]
+        : []
+      return $.evolve({
+        busy: true,
+        ...($.model.reviewMode ? {} : { voiceListening: false }),
+        error: null,
+      }).run(...voiceCmds, AddCommentCmd.make({ slug, body, parentId: $.model.replyToId, anchor, anchorText }))
     },
     AddedComment: ($, { slug }) =>
       $.evolve({
@@ -371,9 +368,12 @@ export const App = Html.component({
         ...$.model,
         busy: false,
         toast: message,
-        ...(closeActive ? { activeSlug: null, commentsOpen: false } : {}),
+        ...(closeActive
+          ? { activeSlug: null, commentsOpen: false, reviewMode: false, scrawlOpen: false, voiceListening: false }
+          : {}),
       }
-      return closeActive ? $.set(next).run(syncUrl(next), reloadFeed(next)) : $.set(next).run(reloadFeed(next))
+      const cmds = [...(closeActive ? [...stopReviewCmds($.model), syncUrl(next)] : []), reloadFeed(next)]
+      return $.set(next).run(...cmds)
     },
     OpenedCompose: ($) => $.evolve({ composeOpen: true, composeTab: 'write', mobileNavOpen: false, error: null }),
     ClosedCompose: ($) => $.evolve({ composeOpen: false }),
@@ -451,16 +451,16 @@ export const App = Html.component({
       }),
     PressedShortcut: ($, { key }) => {
       if (key === 'n' && !$.model.composeOpen && !$.model.mcpOpen) return $.evolve({ composeOpen: true })
-      if (key === 'Escape') {
-        if ($.model.composeOpen) return $.evolve({ composeOpen: false })
-        if ($.model.mcpOpen) return $.evolve({ mcpOpen: false, mintedAgent: null })
-        if ($.model.mobileNavOpen) return $.evolve({ mobileNavOpen: false })
-        if ($.model.createdLink !== null) return $.evolve({ createdLink: null })
-        if ($.model.menuSlug !== null) return $.evolve({ menuSlug: null })
-        if ($.model.activeSlug !== null) {
-          const next: AppModel = { ...$.model, activeSlug: null, commentsOpen: false, shareOpen: false }
-          return $.set(next).run(syncUrl(next))
-        }
+      if (key !== 'Escape') return $
+      const overlay = escapeOverlayPatch($.model)
+      if (overlay !== null) return $.evolve(overlay)
+      if ($.model.reviewMode) {
+        const { next, cmds } = stoppedReviewTransition($.model)
+        return $.set(next).run(...cmds)
+      }
+      if ($.model.activeSlug !== null) {
+        const next = closedPostModel($.model)
+        return $.set(next).run(...stopReviewCmds($.model), syncUrl(next))
       }
       return $
     },

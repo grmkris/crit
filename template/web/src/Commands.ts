@@ -4,9 +4,15 @@ import { Effect, Schema } from 'effect'
 import { Visibility } from '../../src/Model.ts'
 import { ApiClient, AuthRequiredError } from './ApiClient.ts'
 import { AppMessage, ComposeAttachmentSchema, ComposeFormatKind } from './AppModel.ts'
-import { closeScrawlOverlay, openScrawlOverlay } from './ScrawlAnnotator.ts'
+import { closeScrawlOverlay, openScrawlOverlay, setShiftDrawEnabled } from './ScrawlAnnotator.ts'
 import { formatUrlState, UrlState } from './UrlState.ts'
-import { setVoiceLang, stopVoiceDictation, toggleVoiceDictation } from './VoiceDictation.ts'
+import {
+  consumeActiveSpokenText,
+  setVoiceLang,
+  startVoiceDictation,
+  stopVoiceDictation,
+  toggleVoiceDictation,
+} from './VoiceDictation.ts'
 
 const errMsg = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause))
 
@@ -427,12 +433,42 @@ export const ControlScrawlCmd = Command.make(
     }),
 )
 
-/** Starts, stops, or switches language for live Web Speech dictation into `#crit-comment-input`. */
+const makeVoiceCallbacks = (currentDraft?: string) => ({
+  getBaseText: () => {
+    const box = document.getElementById('crit-comment-input')
+    return box instanceof HTMLTextAreaElement ? box.value : (currentDraft ?? '')
+  },
+  onTranscript: (value: string) =>
+    window.dispatchEvent(new CustomEvent('crit:voice-transcript', { detail: { value } })),
+  onStateChange: (active: boolean) =>
+    window.dispatchEvent(new CustomEvent('crit:voice-state', { detail: { listening: active } })),
+  onError: (message: string) => window.dispatchEvent(new CustomEvent('crit:scrawl-error', { detail: { message } })),
+})
+
+/** Enables or disables review mode: arms/disarms Shift-to-draw and starts/stops continuous microphone dictation. */
+export const ControlReviewModeCmd = Command.make(
+  'ControlReviewModeCmd',
+  { args: { enabled: Schema.Boolean, currentDraft: Schema.String } },
+  ({ enabled, currentDraft }) =>
+    Effect.sync(() => {
+      if (typeof window === 'undefined' || typeof document === 'undefined') return AppMessage.ClearedFeedback()
+      setShiftDrawEnabled(enabled)
+      if (!enabled) {
+        closeScrawlOverlay()
+        stopVoiceDictation()
+        return AppMessage.ChangedVoiceState({ listening: false })
+      }
+      const listening = startVoiceDictation(makeVoiceCallbacks(currentDraft), { autoRestart: true })
+      return AppMessage.ChangedVoiceState({ listening })
+    }),
+)
+
+/** Starts, stops, resets, or switches language for live Web Speech dictation into `#crit-comment-input`. */
 export const ControlVoiceCmd = Command.make(
   'ControlVoiceCmd',
   {
     args: {
-      action: Schema.Literals(['toggle', 'stop', 'lang']),
+      action: Schema.Literals(['toggle', 'stop', 'lang', 'reset']),
       lang: Schema.optionalKey(Schema.Literals(['en-US', 'sl-SI'])),
       currentDraft: Schema.optionalKey(Schema.String),
     },
@@ -444,20 +480,15 @@ export const ControlVoiceCmd = Command.make(
         stopVoiceDictation()
         return AppMessage.ChangedVoiceState({ listening: false })
       }
+      if (action === 'reset') {
+        consumeActiveSpokenText()
+        return AppMessage.ClearedFeedback()
+      }
       if (action === 'lang' && lang !== undefined) {
         setVoiceLang(lang)
         return AppMessage.ClearedFeedback()
       }
-      const listening = toggleVoiceDictation({
-        getBaseText: () => {
-          const box = document.getElementById('crit-comment-input')
-          return box instanceof HTMLTextAreaElement ? box.value : (currentDraft ?? '')
-        },
-        onTranscript: (value) => window.dispatchEvent(new CustomEvent('crit:voice-transcript', { detail: { value } })),
-        onStateChange: (active) =>
-          window.dispatchEvent(new CustomEvent('crit:voice-state', { detail: { listening: active } })),
-        onError: (message) => window.dispatchEvent(new CustomEvent('crit:scrawl-error', { detail: { message } })),
-      })
+      const listening = toggleVoiceDictation(makeVoiceCallbacks(currentDraft))
       return AppMessage.ChangedVoiceState({ listening })
     }),
 )

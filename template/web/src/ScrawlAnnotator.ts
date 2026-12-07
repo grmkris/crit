@@ -1,7 +1,8 @@
 /**
  * Hands-free Scrawl-style red-ink drawing + live viewport screenshot capture.
- * - Desktop: hold `Shift` anywhere on a page to immediately draw just by moving your mouse (no click needed)
- *   while your microphone listens; release `Shift` to snap & auto-post straight to Comments.
+ * - Desktop: click Start in the top bar to start the mic and arm Shift-to-draw; while active, hold `Shift`
+ *   anywhere on a page to immediately draw just by moving your mouse (no click needed), then release `Shift`
+ *   to snap & auto-post straight to Comments.
  * - Mobile / manual tap: tap Draw, sketch with one finger (optionally speaking), then tap Done.
  *   If you spoke, it posts immediately; if you drew silently (e.g. iPhone without mic), it attaches
  *   the screenshot in the Comments composer so you can add a quick note and tap Post.
@@ -347,6 +348,7 @@ const bindScrawlDrawing = (
     canvas.addEventListener('pointerdown', (ev) => {
       commitStroke()
       recordPointerPosition(ev.clientX, ev.clientY)
+      state.movedEnough = true
       state.drawing = { points: [pointOf(ev.clientX, ev.clientY)] }
       redraw()
     })
@@ -383,11 +385,34 @@ interface ActiveScrawl {
 }
 
 let active: ActiveScrawl | null = null
+let shiftDrawEnabled = false
 
+export const isShiftDrawEnabled = (): boolean => shiftDrawEnabled
+export const setShiftDrawEnabled = (enabled: boolean): void => {
+  shiftDrawEnabled = enabled
+}
 export const isScrawlOpen = (): boolean => active !== null
 export const isScrawlHoldMode = (): boolean => active?.holdMode === true
 export const finishScrawlOverlay = (cancel = false): void => active?.finish(cancel)
 export const closeScrawlOverlay = (): void => active?.finish(true)
+
+const updatePillLabel = (label: HTMLSpanElement, text: string): void => {
+  const trimmed = text.trim()
+  if (trimmed !== '') label.textContent = `“${trimmed.length > 44 ? trimmed.slice(-44) : trimmed}”`
+}
+
+const bindActiveTranscriptPreview = (label: HTMLSpanElement, micWasAlreadyOn: boolean): (() => void) => {
+  if (!micWasAlreadyOn) return () => {}
+  const onTranscript = (ev: Event): void => {
+    if (!(ev instanceof CustomEvent)) return
+    const detail: unknown = ev.detail
+    if (typeof detail === 'object' && detail !== null && 'value' in detail && typeof detail.value === 'string') {
+      updatePillLabel(label, detail.value)
+    }
+  }
+  window.addEventListener('crit:voice-transcript', onTranscript)
+  return () => window.removeEventListener('crit:voice-transcript', onTranscript)
+}
 
 const startScrawlVoice = (callbacks: ScrawlCallbacks, label: HTMLSpanElement, micWasAlreadyOn: boolean): void => {
   if (micWasAlreadyOn || !isVoiceSupported()) return
@@ -395,8 +420,7 @@ const startScrawlVoice = (callbacks: ScrawlCallbacks, label: HTMLSpanElement, mi
     getBaseText: () => '',
     onTranscript: (text) => {
       callbacks.onVoiceTranscript(text)
-      const trimmed = text.trim()
-      if (trimmed !== '') label.textContent = `“${trimmed.length > 44 ? trimmed.slice(-44) : trimmed}”`
+      updatePillLabel(label, text)
     },
     onStateChange: callbacks.onVoiceState,
     onError: () => {},
@@ -478,6 +502,7 @@ export const openScrawlOverlay = (callbacks: ScrawlCallbacks, opts: { readonly h
 
   const { commitStroke } = bindScrawlDrawing(canvas, frame, state, opts.holdMode, redraw)
   startScrawlVoice(callbacks, label, micWasAlreadyOn)
+  const unbindTranscriptPreview = bindActiveTranscriptPreview(label, micWasAlreadyOn)
 
   const ro = new ResizeObserver(syncBounds)
   ro.observe(frame)
@@ -492,6 +517,7 @@ export const openScrawlOverlay = (callbacks: ScrawlCallbacks, opts: { readonly h
 
   const cleanup = (): void => {
     ro.disconnect()
+    unbindTranscriptPreview()
     window.removeEventListener('resize', syncBounds)
     window.removeEventListener('keydown', onKey, true)
     root.remove()
