@@ -6,7 +6,7 @@ humans review pages inline and resolve threads.
 
 `crit.config.ts` says where it runs and who gets in. Everything is on one address:
 
-- **The team's feed & Viewer Shell:** `/` and `/?post=<slug>` (standalone page at `/<slug>/`), behind team sign-in.
+- **The team's feed & Viewer Shell:** `/` and `/<slug>/` (raw page at `/_crit/raw/<slug>/`), behind team sign-in.
 - **Public pages:** `/p/<slug>/` when someone opens a page.
 - **Share links:** `/s/<token>/<slug>/` for one page without signing in.
 - **MCP endpoints:** `/mcp` (zero-secret OAuth 2.1 with PKCE + consent, or `CRIT_PUBLISH_TOKEN`) and per-agent

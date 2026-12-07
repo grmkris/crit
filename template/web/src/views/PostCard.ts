@@ -65,7 +65,7 @@ const renderOverflowMenu = (h: Html.H<AppMessage>, item: FeedItemView, model: Ap
         onPress: AppMessage.ClickedKeep({ slug: item.slug, keep: !item.keep }),
       }).children(item.keep ? 'Unpin expiry' : 'Pin (no expiry)'),
       h.a
-        .attr('href', `/${item.slug}/`)
+        .attr('href', `/_crit/raw/${encodeURIComponent(item.slug)}/`)
         .attr('target', '_blank')
         .attr('rel', 'noreferrer')
         .class('inline-flex h-6 items-center rounded-md border border-border bg-background px-2 text-xs hover:bg-muted')

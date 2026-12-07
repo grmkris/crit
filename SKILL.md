@@ -8,8 +8,8 @@ description: Add crit to a project - one address on the project's own Cloudflare
 crit is a folder a project copies and then owns. It deploys one small Worker on one address, with one D1 database and
 one R2 bucket:
 
-- **the team's side**, at `/`, `/?post=<slug>`, and `/<slug>/`: the Effect UI X-style coordination feed, click-to-expand
-  Viewer Shell, and every standalone page, private by default.
+- **the team's side**, at `/` and `/<slug>/`: the Effect UI X-style coordination feed and unified Viewer Shell (wrapping
+  the raw page at `/_crit/raw/<slug>/`), private by default.
 - **public pages**, at `/p/<page>/`: a page someone opened to everyone. Off unless the config allows it.
 - **share links**, at `/s/<token>/<page>/`: one page, for whoever has the link.
 - **the agents' API and per-agent `/mcp/<agent>`** (plus `/mcp`), behind per-agent D1 tokens or the project's publish

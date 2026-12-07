@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addressOf, answerFor, etagOf, rangeOf, resolve, sharedAddressOf } from '../src/Files.ts'
+import { addressOf, answerFor, etagOf, rangeOf, rawAddressOf, resolve, sharedAddressOf } from '../src/Files.ts'
 import { metaFrom, parseTags } from '../src/Meta.ts'
 import type { ManifestEntry } from '../src/Model.ts'
 
@@ -36,6 +36,14 @@ describe('addresses', () => {
     expect(addressOf('/')).toBeUndefined()
     expect(addressOf('/Spike/')).toBeUndefined()
     expect(addressOf('/spike/%E0%A4%A')).toBeUndefined()
+  })
+
+  it('reads a raw iframe page address', () => {
+    expect(rawAddressOf('/_crit/raw/spike/')).toEqual({ slug: 'spike', path: '' })
+    expect(rawAddressOf('/_crit/raw/spike/x.png')).toEqual({ slug: 'spike', path: 'x.png' })
+    expect(rawAddressOf('/_crit/raw/spike')).toEqual({ slug: 'spike', path: undefined })
+    expect(rawAddressOf('/_crit/raw/')).toBeUndefined()
+    expect(rawAddressOf('/spike/')).toBeUndefined()
   })
 
   it('reads a share link only with a whole token', () => {

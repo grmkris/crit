@@ -108,6 +108,10 @@ export const addressOf = (pathname: string): Address | undefined => {
 export const publicAddressOf = (pathname: string): Address | undefined =>
   pathname.startsWith('/p/') ? addressOf(pathname.slice(2)) : undefined
 
+/** `/_crit/raw/<slug>…`, raw page files loaded inside the Viewer Shell iframe; undefined for anything else. */
+export const rawAddressOf = (pathname: string): Address | undefined =>
+  pathname.startsWith('/_crit/raw/') ? addressOf(pathname.slice(10)) : undefined
+
 /** `/s/<token>/<rest>`: the token and the address after it. */
 export const sharedAddressOf = (
   pathname: string,

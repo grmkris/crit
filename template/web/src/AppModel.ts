@@ -294,7 +294,7 @@ export const hasActiveFilters = (model: AppModel): boolean =>
 
 /** Builds a concise 2-line handoff prompt so pointing another agent at any post takes one click. */
 export const handoffPromptOf = (slug: string, origin: string): string =>
-  `Review crit post "${slug}" (${origin}/?post=${slug}).\nRead it with MCP \`page_read({ "slug": "${slug}" })\` (or \`bun run --cwd apps/crit read ${slug}\`), add ideas via \`comment_add\`, or follow up with \`board_post\` referencing \`refs: ["${slug}"]\`.`
+  `Review crit post "${slug}" (${origin}/${slug}/).\nRead it with MCP \`page_read({ "slug": "${slug}" })\` (or \`bun run --cwd apps/crit read ${slug}\`), add ideas via \`comment_add\`, or follow up with \`board_post\` referencing \`refs: ["${slug}"]\`.`
 
 export const activeItemOf = (model: AppModel): FeedItemView | undefined =>
   model.activeSlug === null ? undefined : model.items.find((item) => item.slug === model.activeSlug)

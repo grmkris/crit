@@ -192,7 +192,7 @@ const wantsMarkdown = (request: Request): boolean => (request.headers.get('accep
 const onFeed = Effect.fn('crit.api.feed')(function* (request: Request, env: Env, url: URL, principal: AgentPrincipal) {
   yield* requireScope(principal, 'read')
   const feed = yield* readFeed(env, feedFilterFromUrl(url), url.searchParams.get('all') === '1')
-  return wantsMarkdown(request) ? markdownResponse(formatFeedMarkdown(feed, env, url.origin)) : json(feed)
+  return wantsMarkdown(request) ? markdownResponse(formatFeedMarkdown(feed, url.origin)) : json(feed)
 })
 
 const onPageFile = Effect.fn('crit.api.pageFile')(function* (

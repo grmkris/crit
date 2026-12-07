@@ -1,5 +1,5 @@
 /**
- * Click-to-expand Viewer Shell (`/?post=<slug>`): wraps the standalone page (`/<slug>/`) in a full-height same-origin
+ * Viewer Shell (`/<slug>/`): wraps the raw page (`/_crit/raw/<slug>/`) in a full-height same-origin
  * iframe with a slim coordination top bar, Share/Visibility popover, and slide-over Comments Drawer.
  */
 import type { Html } from '@effect/ui/html'
@@ -61,7 +61,7 @@ const renderSharePanel = (h: Html.H<AppMessage>, item: FeedItemView, model: AppM
             ),
       ),
     h.a
-      .attr('href', `/${item.slug}/`)
+      .attr('href', `/_crit/raw/${encodeURIComponent(item.slug)}/`)
       .attr('target', '_blank')
       .attr('rel', 'noreferrer')
       .class('sm:hidden text-sky-600 dark:text-sky-400 hover:underline')
@@ -412,10 +412,10 @@ const renderTopBarActions = (h: Html.H<AppMessage>, slug: string, openCount: num
       openCount === 0 && h.span.class('hidden sm:inline').children('Comments'),
     ),
     h.a
-      .attr('href', `/${slug}/`)
+      .attr('href', `/_crit/raw/${encodeURIComponent(slug)}/`)
       .attr('target', '_blank')
       .attr('rel', 'noreferrer')
-      .attr('title', 'Open standalone page')
+      .attr('title', 'Open raw standalone page')
       .class(
         'hidden sm:inline-flex h-7 items-center rounded-md border border-border px-2 sm:px-2.5 text-xs font-medium hover:bg-muted',
       )
@@ -482,7 +482,7 @@ export const renderViewerShell = (h: Html.H<AppMessage>, slug: string, model: Ap
       h.iframe
         .attr('id', 'crit-viewer-frame')
         .attr('name', 'crit-viewer-frame')
-        .attr('src', `/${encodeURIComponent(slug)}/`)
+        .attr('src', `/_crit/raw/${encodeURIComponent(slug)}/`)
         .attr('title', title)
         .class('h-full w-full flex-1 border-0 bg-background'),
       renderCommentsDrawer(h, slug, model),

@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
-import { anchorId, hash, placeOf, sectionSlug } from '../client/comments/place.ts'
+import { anchorId, embeddedNavTarget, hash, placeOf, sectionSlug } from '../client/comments/place.ts'
 import { agentThreads } from '../src/CommentApi.ts'
 import { threadsMarkdown } from '../src/CommentMarkdown.ts'
 import { guestMayPost, guestPostsPerWindow, PageId, slugOf } from '../src/CommentModel.ts'
@@ -40,11 +40,26 @@ describe('page ids', () => {
 describe('where a page is open', () => {
   it('signed in: the page id is the address, and comments are under the page', () => {
     expect(placeOf('/spike/')).toEqual({ api: '/spike/_crit/comments', page: 'spike', guest: false })
+    expect(placeOf('/_crit/raw/spike/')).toEqual({ api: '/spike/_crit/comments', page: 'spike', guest: false })
+    expect(placeOf('/_crit/raw/spike/notes/')?.page).toBe('spike/notes')
     expect(placeOf('/spike/sub/page.html')?.api).toBe('/spike/_crit/comments')
     expect(placeOf('/spike/index.html')?.page).toBe('spike')
     expect(placeOf('/spike/notes/')?.page).toBe('spike/notes')
     expect(placeOf('/spike/sub/page.html')?.page).toBe('spike/sub/page.html')
     expect(placeOf('/spike/a%20b/c.html')?.page).toBe('spike/a%20b/c.html')
+  })
+
+  it('resolves embedded Viewer Shell link targets cleanly', () => {
+    const origin = 'https://team.example.com'
+    const base = `${origin}/_crit/raw/spike/`
+    expect(embeddedNavTarget('/other/', base, origin)).toBe('other')
+    expect(embeddedNavTarget('../other/', base, origin)).toBe('other')
+    expect(embeddedNavTarget('/?post=other', base, origin)).toBe('other')
+    expect(embeddedNavTarget('/', base, origin)).toBeNull()
+    expect(embeddedNavTarget('#section-1', base, origin)).toBeUndefined()
+    expect(embeddedNavTarget('notes/', base, origin)).toBeUndefined()
+    expect(embeddedNavTarget('/p/other/', base, origin)).toBeUndefined()
+    expect(embeddedNavTarget('https://elsewhere.example.com/other/', base, origin)).toBeUndefined()
   })
 
   it('by a share link: the same page id, and comments under the link', () => {

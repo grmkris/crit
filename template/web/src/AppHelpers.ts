@@ -21,6 +21,12 @@ const FrameSelectAnchor = Schema.Struct({
 })
 const decodeFrameSelectAnchor = Schema.decodeUnknownOption(FrameSelectAnchor)
 
+const FrameNavigate = Schema.Struct({
+  type: Schema.Literal('crit:navigate'),
+  slug: Schema.NullOr(Schema.String),
+})
+const decodeFrameNavigate = Schema.decodeUnknownOption(FrameNavigate)
+
 const ScrawlAutoPostDetail = Schema.Struct({
   base64: Schema.NullOr(Schema.String),
   contentType: Schema.Literals(['image/jpeg', 'image/png', 'image/webp']),
@@ -117,6 +123,14 @@ const makeMessageHandler =
   (queue: Queue.Enqueue<AppMessage>) =>
   (ev: MessageEvent): void => {
     if (ev.origin !== window.location.origin) return
+    const nav = Option.getOrUndefined(decodeFrameNavigate(ev.data))
+    if (nav !== undefined) {
+      Queue.offerUnsafe(
+        queue,
+        nav.slug === null ? AppMessage.ClosedPost() : AppMessage.OpenedPost({ slug: nav.slug, openComments: false }),
+      )
+      return
+    }
     const parsed = Option.getOrUndefined(decodeFrameSelectAnchor(ev.data))
     if (parsed === undefined) return
     Queue.offerUnsafe(

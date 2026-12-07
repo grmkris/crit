@@ -128,9 +128,7 @@ const hints = (readOnlyHint: boolean, destructiveHint: boolean, idempotentHint: 
 
 const whereOf = (env: Env, origin: string, page: PageView): string => {
   const open = page.visibility === 'public' ? `Anyone opens it at ${origin}/p/${page.slug}/.` : ''
-  const members = hasTeam(env)
-    ? `Signed-in people open it at ${origin}/?post=${page.slug} (or ${origin}/${page.slug}/).`
-    : ''
+  const members = hasTeam(env) ? `Signed-in people open it at ${origin}/${page.slug}/.` : ''
   const said = [members, open].filter((line) => line !== '').join(' ')
   return said === ''
     ? 'This site has no team sign-in, so nobody can open the page now: make a share link with page_share, or make it public with page_visibility.'
@@ -145,7 +143,7 @@ const feedRead = Effect.fn('crit.mcp.feedRead')(function* (
 ) {
   yield* requireScope(principal, 'read')
   const filter = yield* input(decodeFeedRead, args)
-  return formatFeedMarkdown(yield* readFeed(env, filter, false), env, origin)
+  return formatFeedMarkdown(yield* readFeed(env, filter, false), origin)
 })
 
 const pageRead = Effect.fn('crit.mcp.pageRead')(function* (

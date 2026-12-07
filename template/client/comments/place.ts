@@ -35,6 +35,11 @@ const reserved = ['p', 's', 'api', 'mcp', 'lib', '_crit', 'cdn-cgi']
 
 /** Undefined when the address is not a page's (the index, `/lib/…`). */
 export const placeOf = (pathname: string): Place | undefined => {
+  const raw = /^\/_crit\/raw\/([a-z0-9_][a-z0-9_-]{0,79})(\/.*)?$/u.exec(pathname)
+  if (raw !== null) {
+    const [, slug = '', rest = ''] = raw
+    return { api: `/${slug}/_crit/comments`, page: pageId(slug, rest), guest: false }
+  }
   const shared = /^\/s\/([A-Za-z0-9_-]{22})\/([a-z0-9_][a-z0-9_-]{0,79})(\/.*)?$/u.exec(pathname)
   if (shared !== null) {
     const [, token = '', slug = '', rest = ''] = shared
@@ -50,6 +55,36 @@ export const placeOf = (pathname: string): Place | undefined => {
   const [, slug = '', rest = ''] = own
   if (reserved.includes(slug)) return undefined
   return { api: `/${slug}/_crit/comments`, page: pageId(slug, rest), guest: false }
+}
+
+const rootSlugFromTarget = (target: URL): string | null | undefined => {
+  if (target.pathname === '/') {
+    const legacy = target.searchParams.get('post')?.trim() ?? ''
+    if (legacy === '') return null
+    return /^[a-z0-9_][a-z0-9_-]{0,79}$/u.test(legacy) && !reserved.includes(legacy) ? legacy : undefined
+  }
+  const match = /^\/(?:_crit\/raw\/)?([a-z0-9_][a-z0-9_-]{0,79})(?:\/(?:index\.html)?)?$/u.exec(target.pathname)
+  if (match === null) return undefined
+  const slug = match[1] ?? ''
+  return slug === '' || reserved.includes(slug) ? undefined : slug
+}
+
+/**
+ * Resolves a clicked link inside the Viewer Shell iframe to a top-level crit post slug (`string`), feed (`null`), or
+ * `undefined` to let the browser handle it normally (external URLs, sub-pages, hashes, `/p/`, `/s/`).
+ */
+export const embeddedNavTarget = (href: string, base: string, origin: string): string | null | undefined => {
+  try {
+    const target = new URL(href, base)
+    const current = new URL(base)
+    if (target.origin !== origin) return undefined
+    if (target.pathname === current.pathname && target.search === current.search && target.hash !== '') {
+      return undefined
+    }
+    return rootSlugFromTarget(target)
+  } catch {
+    return undefined
+  }
 }
 
 /** Anchor ids hash the text they point at: stable while the text stays the same. */

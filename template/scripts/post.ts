@@ -67,4 +67,4 @@ const answer = await call(to, {
 const made = Schema.decodeUnknownSync(CommitResponse)(answer)
 const actor = formatActor(made.page.authorAgent, made.page.authorOwner)
 console.log(`Posted ${made.page.slug} (v${made.page.version}) as ${actor}`)
-console.log(`${to.url}/?post=${made.page.slug}`)
+console.log(`${to.url}/${made.page.slug}/`)

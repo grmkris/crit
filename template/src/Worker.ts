@@ -6,22 +6,22 @@
  * - `/mcp` & `/mcp/<agent>`: stateless Streamable HTTP MCP server (OAuth 2.1 + per-agent Bearer)
  * - `/lib/*`: public review assets (`/lib/base.css`, `/lib/pele.js`, `/lib/diagrams.js`, `/lib/comments.js`)
  * - `/p/<slug>/*` & `/s/<token>/<slug>/*`: public pages & share links
- * - `/`, `/login/mcp`, `/_crit/assets/*`: `@effect/ui` SPA shell (renders LoginView when signed out)
- * - `/_crit/api/*` & `/<slug>/*`: private team board API & pages guarded by `@yielded/auth` (or partner password on `/<slug>/`)
+ * - `/`, `/<slug>/`, `/login/mcp`, `/_crit/assets/*`: `@effect/ui` SPA shell & Viewer Shell (renders LoginView when signed out)
+ * - `/_crit/api/*`, `/_crit/raw/<slug>/*` & `/<slug>/*`: private team board API, raw iframe pages, and assets guarded by `@yielded/auth` (or partner password on `/<slug>/`)
  */
-import { Effect, Option } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { api } from './Api.ts'
 import { handleAuth, verifyHumanSession } from './Auth.ts'
 import { serveCommentAttachment } from './CommentAttachments.ts'
 import { comments, commentsRest, guestOf, memberOf, nameOf } from './Comments.ts'
 import { tokenHash } from './Crypto.ts'
 import { type Env, hasTeam } from './Env.ts'
-import { type Address, addressOf, publicAddressOf, sharedAddressOf } from './Files.ts'
+import { type Address, addressOf, publicAddressOf, rawAddressOf, sharedAddressOf } from './Files.ts'
 import { escapeHtml } from './Html.ts'
-import { attempt, guardHeaders, notFound, problem, refuse, text } from './Http.ts'
+import { attempt, guardHeaders, notFound, problem, redirect, refuse, text } from './Http.ts'
 import { libFile } from './Lib.ts'
 import { mcp, mcpAgentOf } from './Mcp.ts'
-import type { PageView } from './Model.ts'
+import { type PageView, reservedSlugs, Slug } from './Model.ts'
 import { handleOAuth, isOAuthPath } from './OAuth.ts'
 import { activePagePassword, handlePartnerPasswordPost, partnerGatePage, verifyPartnerCookie } from './PartnerAuth.ts'
 import { servePage } from './Serve.ts'
@@ -77,8 +77,13 @@ const published = Effect.fn('crit.public')(function* (request: Request, env: Env
   return yield* visitorPage(request, env, url, view, address, `/p/${view.slug}/`, `public:${view.slug}`)
 })
 
-/** Serves the `@effect/ui` SPA shell (with site title injected), falling back to SSR indexPage when ASSETS is absent. */
-const serveSpaShell = Effect.fn('crit.spa.shell')(function* (request: Request, env: Env, url: URL) {
+/** Serves the `@effect/ui` SPA shell (with page/site title injected), falling back to SSR indexPage when ASSETS is absent. */
+const serveSpaShell = Effect.fn('crit.spa.shell')(function* (
+  request: Request,
+  env: Env,
+  url: URL,
+  titleOverride?: string,
+) {
   if (!reading(request)) return text('Method not allowed.', 405)
   if (env.ASSETS !== undefined) {
     const indexReq = new Request(new URL('/index.html', url.origin), { method: request.method })
@@ -89,9 +94,10 @@ const serveSpaShell = Effect.fn('crit.spa.shell')(function* (request: Request, e
       headers.set('referrer-policy', 'same-origin')
       headers.set('cache-control', 'no-store')
       if (request.method === 'HEAD') return new Response(null, { status: 200, headers })
+      const title = titleOverride ?? env.TITLE
       const html = (yield* attempt(() => res.text())).replace(
         '<title>crit</title>',
-        `<title>${escapeHtml(env.TITLE)}</title>`,
+        `<title>${escapeHtml(title)}</title>`,
       )
       return new Response(html, { status: 200, headers })
     }
@@ -114,12 +120,32 @@ const serveSpaAsset = Effect.fn('crit.spa.asset')(function* (request: Request, e
   return new Response(res.body, { status: res.status, headers })
 })
 
-/** Signed-in team routes: `/_crit/api/*`, legacy team controls, and `/<slug>/*` pages + comments. */
+/** Serves raw page files (and comments API) for `/_crit/raw/<slug>/*` inside the Viewer Shell iframe. */
+const teamRawPage = Effect.fn('crit.team.raw')(function* (
+  request: Request,
+  env: Env,
+  url: URL,
+  email: string,
+  address: Address,
+) {
+  const page = yield* pageOf(env.DB, address.slug)
+  if (Option.isNone(page)) return notHere()
+  const rest = commentsRest(address.path)
+  if (rest !== undefined) {
+    return yield* comments(request, env, yield* memberOf(env, email, address.slug), url, rest)
+  }
+  if (!reading(request)) return text('Method not allowed.', 405)
+  return yield* servePage(request, env, viewOf(page.value), address, `/_crit/raw/${address.slug}/`)
+})
+
+/** Signed-in team routes: `/_crit/api/*`, `/_crit/raw/<slug>/*`, legacy team controls, and `/<slug>/*` Viewer Shell + assets. */
 const team = Effect.fn('crit.team')(function* (request: Request, env: Env, url: URL, email: string) {
   const apiRoute = teamApi(request, env, url, email)
   if (apiRoute !== undefined) return yield* apiRoute
   const control = teamControl(request, env, url, nameOf(env, email))
   if (control !== undefined) return yield* control
+  const raw = rawAddressOf(url.pathname)
+  if (raw !== undefined) return yield* teamRawPage(request, env, url, email, raw)
   const address = addressOf(url.pathname)
   if (address === undefined) return notHere()
   const page = yield* pageOf(env.DB, address.slug)
@@ -129,6 +155,11 @@ const team = Effect.fn('crit.team')(function* (request: Request, env: Env, url: 
     return yield* comments(request, env, yield* memberOf(env, email, address.slug), url, rest)
   }
   if (!reading(request)) return text('Method not allowed.', 405)
+  if (address.path === undefined) return redirect(`/${address.slug}/${url.search}`)
+  const isPageRoot = address.path === '' || address.path === 'index.html'
+  if (isPageRoot && request.headers.get('sec-fetch-dest') !== 'iframe') {
+    return yield* serveSpaShell(request, env, url, `${page.value.title} · ${env.TITLE}`)
+  }
   return yield* servePage(request, env, viewOf(page.value), address, `/${address.slug}/`)
 })
 
@@ -171,10 +202,29 @@ const redirectToSignIn = (url: URL): Response =>
     },
   })
 
+const legacyPostRedirect = (request: Request, url: URL): Response | undefined => {
+  if (!reading(request) || url.pathname !== '/') return undefined
+  const post = url.searchParams.get('post')?.trim() ?? ''
+  if (post === '' || !Schema.is(Slug)(post) || reservedSlugs.includes(post)) return undefined
+  const params = new URLSearchParams(url.search)
+  params.delete('post')
+  const qs = params.toString()
+  return new Response(null, {
+    status: 302,
+    headers: {
+      ...guardHeaders,
+      location: `/${post}/${qs === '' ? '' : `?${qs}`}`,
+      'cache-control': 'no-store',
+    },
+  })
+}
+
 const guarded = Effect.fn('crit.guarded')(function* (request: Request, env: Env, url: URL) {
   if (!hasTeam(env)) return notHere()
   const path = url.pathname
   if (path.startsWith('/_crit/assets/')) return yield* serveSpaAsset(request, env)
+  const legacy = legacyPostRedirect(request, url)
+  if (legacy !== undefined) return privately(legacy)
   if (path === '/' || path === '/login/mcp') return privately(yield* serveSpaShell(request, env, url))
   const session = yield* verifyHumanSession(request, env)
   if (session !== undefined) return privately(yield* team(request, env, url, session.email))

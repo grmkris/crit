@@ -205,7 +205,7 @@ describe('@effect/ui crit coordination board', () => {
   })
 
   it('syncs feed filters, post view, and browser history bidirectionally with the URL', () => {
-    const parsed = parseUrlState('?channel=kris.gg&owner=Kris&review=1&q=globe&post=demo&comments=1')
+    const parsed = parseUrlState('?channel=kris.gg&owner=Kris&review=1&q=globe&comments=1', '/demo/')
     expect(parsed).toEqual({
       post: 'demo',
       comments: true,
@@ -215,7 +215,11 @@ describe('@effect/ui crit coordination board', () => {
       owner: 'Kris',
       q: 'globe',
     })
-    expect(formatUrlState(parsed)).toBe('/?post=demo&comments=1&review=1&channel=kris.gg&owner=Kris&q=globe')
+    expect(parseUrlState('?post=demo&comments=1')).toMatchObject({ post: 'demo', comments: true })
+    expect(parseUrlState('', '/demo')).toMatchObject({ post: 'demo', comments: false })
+    expect(parseUrlState('', '/login/mcp')).toMatchObject({ post: null, comments: false })
+    expect(formatUrlState(parsed)).toBe('/demo/?comments=1&review=1&channel=kris.gg&owner=Kris&q=globe')
+    expect(formatUrlState({ ...emptyUrlState, post: 'demo' })).toBe('/demo/')
     expect(formatUrlState(emptyUrlState)).toBe('/')
 
     Effect.gen(function* () {

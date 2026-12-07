@@ -23,7 +23,7 @@
 import { collectAnchors, ownersOf } from './comments/anchors.ts'
 import { el } from './comments/dom.ts'
 import { registerPart } from './comments/marks.ts'
-import { placeOf } from './comments/place.ts'
+import { embeddedNavTarget, placeOf } from './comments/place.ts'
 import { css } from './comments/style.ts'
 import { DEFAULT_SELECTOR, DIAGRAM, PART, type State } from './comments/types.ts'
 import {
@@ -87,6 +87,26 @@ const parseParentMessage = (data: unknown): { readonly type: string; readonly an
   return anchor === undefined ? { type: data.type } : { type: data.type, anchor }
 }
 
+const interceptEmbeddedLink = (event: MouseEvent): void => {
+  if (
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  ) {
+    return
+  }
+  const anchor = event.target instanceof Element ? event.target.closest('a[href]') : null
+  if (!(anchor instanceof HTMLAnchorElement)) return
+  if (anchor.hasAttribute('download') || (anchor.target !== '' && anchor.target !== '_self')) return
+  const dest = embeddedNavTarget(anchor.href, location.href, location.origin)
+  if (dest === undefined) return
+  event.preventDefault()
+  window.parent.postMessage({ type: 'crit:navigate', slug: dest }, location.origin)
+}
+
 const listenParent = (state: State): void => {
   window.addEventListener('message', (event) => {
     if (event.origin !== location.origin) return
@@ -95,6 +115,7 @@ const listenParent = (state: State): void => {
     if (msg.type === 'crit:refresh-comments') refresh(state)
     else if (msg.type === 'crit:focus-anchor' && msg.anchor !== undefined) focusAnchor(state, msg.anchor)
   })
+  document.addEventListener('click', interceptEmbeddedLink)
 }
 
 const listenGlobally = (state: State): void => {

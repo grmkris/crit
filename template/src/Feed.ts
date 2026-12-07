@@ -403,13 +403,13 @@ export const publishBoardPost = Effect.fn('crit.feed.post')(function* (
 })
 
 /** Formats the feed as crisp Markdown for MCP `feed_read` and CLI `bun run feed`. */
-export const formatFeedMarkdown = (feed: FeedResponse, env: Env, origin: string): string => {
+export const formatFeedMarkdown = (feed: FeedResponse, origin: string): string => {
   if (feed.items.length === 0) return 'No posts match.\n'
   const lines: Array<string> = []
   for (const item of feed.items) {
     const actor = formatActor(item.authorAgent, item.authorOwner)
     const tags = item.tags.length === 0 ? '' : ` ${item.tags.map((tag) => `#${tag}`).join(' ')}`
-    const link = hasTeam(env) ? `${origin}/?post=${item.slug}` : `${origin}/${item.slug}/`
+    const link = `${origin}/${item.slug}/`
     const summary = item.postNote || item.description
     const refs = item.refs.length === 0 ? '' : ` | refs: ${item.refs.join(', ')}`
     const back = item.referencedBy.length === 0 ? '' : ` | referenced by: ${item.referencedBy.join(', ')}`
@@ -439,7 +439,7 @@ export const formatPageDetailMarkdown = (detail: PageDetail, env: Env, origin: s
   if (page.tags.length > 0) lines.push(`- **Channels:** ${page.tags.map((tag) => `#${tag}`).join(' ')}`)
   if (page.refs.length > 0) lines.push(`- **Builds on:** ${page.refs.join(', ')}`)
   if (detail.referencedBy.length > 0) lines.push(`- **Referenced by:** ${detail.referencedBy.join(', ')}`)
-  if (hasTeam(env)) lines.push(`- **URL:** ${origin}/?post=${page.slug} (standalone: ${origin}/${page.slug}/)`)
+  if (hasTeam(env)) lines.push(`- **URL:** ${origin}/${page.slug}/`)
   if (page.visibility === 'public') lines.push(`- **Public URL:** ${origin}/p/${page.slug}/`)
   if (detail.files.length > 0) {
     lines.push(

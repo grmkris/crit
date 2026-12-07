@@ -9,8 +9,8 @@ deploy's own state lives in a second, tiny Worker on the account, `<name>-state`
 
 | Path | Who | Guard |
 | --- | --- | --- |
-| `/`, `/?post=<slug>`, `/login/mcp`, `/_crit/assets/*` | `@effect/ui` SPA shell & LoginView (`Passkey` + 6-digit Email OTP) | Public shell; private data fetched only with a verified `@yielded/auth` D1 session |
-| `/<slug>/…` | The team's standalone pages (or partner password gate) | `@yielded/auth` stateful D1 session (or page-scoped partner password cookie) |
+| `/`, `/<slug>/`, `/login/mcp`, `/_crit/assets/*` | `@effect/ui` SPA shell, unified Viewer Shell, & LoginView (`Passkey` + 6-digit Email OTP) | Public shell on `/`; `/<slug>/` guarded by `@yielded/auth` D1 session (or partner password gate) |
+| `/_crit/raw/<slug>/…` & `/<slug>/<asset>` | Raw iframe pages and page assets | `@yielded/auth` stateful D1 session (or page-scoped partner password cookie on `/<slug>/…`) |
 | `/api/auth/*` | `@yielded/auth` Passkey, 6-digit Email OTP, and logout endpoints (`src/Auth.ts`) | CSRF header + same-origin + allowlisted team email |
 | `/.well-known/oauth-*`, `/oauth/mcp/*` | `@yielded/auth` OAuth 2.1 Authorization Server for MCP (`src/OAuth.ts`) | RFC 9728 / RFC 8414 / RFC 7591 DCR + CIMD + PKCE S256 + consent |
 | `/_crit/api/*` | Team JSON API for feed, Viewer Shell, OAuth grants, and agent tokens (`src/TeamApi.ts`) | Verified `@yielded/auth` D1 session, plus same-origin check on writes |

@@ -228,8 +228,21 @@ const addresses = async (to: Instance, member: Record<string, string>, link: str
     await (await get(`${to.url}/_crit/api/feed?tag=none`, member)).json(),
   )
   expect(emptyFilter.items).toEqual([])
-  expect(await status(`${to.url}/spike/`, { headers: member })).toBe(200)
+  const postShell = await get(`${to.url}/spike/`, member)
+  expect(postShell.status).toBe(200)
+  const postShellHtml = await postShell.text()
+  expect(postShellHtml).toContain('<title>Spike &amp; film · Native team</title>')
+  expect(postShellHtml).toContain('id="root"')
+  const rawPage = await get(`${to.url}/_crit/raw/spike/`, member)
+  expect(rawPage.status).toBe(200)
+  expect(await rawPage.text()).toContain('<h1>Spike</h1>')
+  const legacyRedirect = await get(`${to.url}/?post=spike&comments=1`, member)
+  expect(legacyRedirect.status).toBe(302)
+  expect(legacyRedirect.headers.get('location')).toBe('/spike/?comments=1')
   expect(await status(`${to.url}/spike/media/film.mp4`, { headers: { ...member, range: 'bytes=0-9' } })).toBe(206)
+  expect(await status(`${to.url}/_crit/raw/spike/media/film.mp4`, { headers: { ...member, range: 'bytes=0-9' } })).toBe(
+    206,
+  )
   expect(await status(`${to.url}/spike`, { headers: member })).toBe(301)
   expect(await status(`${to.url}/spike/`, { method: 'POST', headers: member })).toBe(405)
   expect(await status(`${to.url}/nothing-here/`, { headers: member })).toBe(404)
@@ -238,7 +251,13 @@ const addresses = async (to: Instance, member: Record<string, string>, link: str
   expect(await status(`${to.url}/_crit/api/me`)).toBe(401)
   expect(await status(`${to.url}/_crit/api/feed`)).toBe(401)
   for (const headers of [{}, { cookie: 'crit-session=forged' }]) {
-    for (const path of ['/spike/', '/spike/media/film.mp4', '/spike/_crit/comments?page=spike', '/nothing-here/']) {
+    for (const path of [
+      '/spike/',
+      '/_crit/raw/spike/',
+      '/spike/media/film.mp4',
+      '/spike/_crit/comments?page=spike',
+      '/nothing-here/',
+    ]) {
       expect(await status(`${to.url}${path}`, { headers }), path).toBe(403)
     }
     expect(await status(`${to.url}/_crit/pages/spike/visibility`, { method: 'POST', headers })).toBe(403)
