@@ -41,6 +41,28 @@ export interface ButtonOptions<Msg, R = never> extends VariantProps<typeof butto
   readonly title?: string | undefined
 }
 
+export const isPlainClick = (event: Html.PointerPayload): boolean =>
+  event.button === 0 && !event.meta && !event.ctrl && !event.shift && !event.alt
+
+export interface LinkButtonOptions<Msg> extends VariantProps<typeof buttonVariants> {
+  readonly href: string
+  readonly class?: string | undefined
+  readonly title?: string | undefined
+  readonly onPlainClick?: NoInfer<Msg> | undefined
+}
+
+export const LinkButton = <Msg>(h: Html.H<Msg>, options: LinkButtonOptions<Msg>) => {
+  let el = h.a
+    .attr('href', options.href)
+    .class(cn(buttonVariants({ variant: options.variant, size: options.size }), options.class))
+  if (options.title !== undefined) el = el.attr('title', options.title)
+  if (options.onPlainClick !== undefined) {
+    const msg = options.onPlainClick
+    el = el.on('click', (event) => (isPlainClick(event) ? msg : undefined), { preventDefault: true })
+  }
+  return el
+}
+
 export const Button = <Msg, R = never>(
   h: { readonly button: ButtonElement<Msg> },
   options: ButtonOptions<Msg, R> = {},

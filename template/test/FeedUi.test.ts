@@ -24,6 +24,7 @@ import {
   SyncUrlCmd,
 } from '../web/src/Commands.ts'
 import { emptyUrlState, formatUrlState, parseUrlState } from '../web/src/UrlState.ts'
+import { isPlainClick } from '../web/src/ui/primitives.ts'
 
 const sampleMe = (teamAuth = true) => ({
   email: 'kris@example.com',
@@ -383,5 +384,24 @@ describe('@effect/ui crit coordination board', () => {
     expect(relativeTime('2026-12-03T11:48:00.000Z', now)).toBe('12m')
     expect(relativeTime('2026-12-03T09:00:00.000Z', now)).toBe('3h')
     expect(handoffPromptOf('auth-spike', 'https://crit.example.com')).toContain('page_read({ "slug": "auth-spike" })')
+  })
+
+  it('intercepts only plain left-clicks so Cmd/Ctrl/Shift/Alt/middle-click opens post links natively in a new tab', () => {
+    const base = {
+      button: 0,
+      x: 0,
+      y: 0,
+      shift: false,
+      ctrl: false,
+      alt: false,
+      meta: false,
+      pointerType: 'mouse' as const,
+    }
+    expect(isPlainClick(base)).toBe(true)
+    expect(isPlainClick({ ...base, meta: true })).toBe(false)
+    expect(isPlainClick({ ...base, ctrl: true })).toBe(false)
+    expect(isPlainClick({ ...base, shift: true })).toBe(false)
+    expect(isPlainClick({ ...base, alt: true })).toBe(false)
+    expect(isPlainClick({ ...base, button: 1 })).toBe(false)
   })
 })

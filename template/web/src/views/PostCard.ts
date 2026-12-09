@@ -2,7 +2,15 @@
 import type { Html } from '@effect/ui/html'
 import type { FeedItemView } from '../../../src/Model.ts'
 import { AppMessage, type AppModel, relativeTime } from '../AppModel.ts'
-import { Avatar, Badge, Button } from '../ui/primitives.ts'
+import { Avatar, Badge, Button, isPlainClick, LinkButton } from '../ui/primitives.ts'
+
+const postHref = (slug: string, openComments = false): string =>
+  `/${encodeURIComponent(slug)}/${openComments ? '?comments=1' : ''}`
+
+const onPostClick =
+  (slug: string, openComments: boolean) =>
+  (event: Html.PointerPayload): AppMessage | undefined =>
+    isPlainClick(event) ? AppMessage.OpenedPost({ slug, openComments }) : undefined
 
 const isVideoPath = (path: string): boolean => /\.(?:mp4|webm|mov|m4v)$/iu.test(path)
 
@@ -20,9 +28,10 @@ const renderMediaPreview = (h: Html.H<AppMessage>, item: FeedItemView) => {
           .class('max-h-72 w-full object-contain bg-black/80'),
       )
   }
-  return h.div
-    .class('mt-2.5 overflow-hidden rounded-xl border border-border bg-muted/30 cursor-pointer')
-    .on('click', () => AppMessage.OpenedPost({ slug: item.slug, openComments: false }))
+  return h.a
+    .attr('href', postHref(item.slug, false))
+    .class('mt-2.5 block overflow-hidden rounded-xl border border-border bg-muted/30 cursor-pointer')
+    .on('click', onPostClick(item.slug, false), { preventDefault: true })
     .children(
       h.img.attr('src', src).attr('alt', item.title).attr('loading', 'lazy').class('max-h-72 w-full object-cover'),
     )
@@ -99,36 +108,40 @@ const renderChainPills = (h: Html.H<AppMessage>, item: FeedItemView) =>
   (item.refs.length > 0 || item.referencedBy.length > 0) &&
   h.div.class('mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground').children(
     ...item.refs.map((ref) =>
-      Button(h, {
+      LinkButton(h, {
+        href: postHref(ref, false),
         variant: 'outline',
         size: 'xs',
         class: 'h-5 px-2 text-[11px] text-muted-foreground',
-        onPress: AppMessage.OpenedPost({ slug: ref, openComments: false }),
+        onPlainClick: AppMessage.OpenedPost({ slug: ref, openComments: false }),
       }).children(`↳ builds on ${ref}`),
     ),
     ...item.referencedBy.map((child) =>
-      Button(h, {
+      LinkButton(h, {
+        href: postHref(child, false),
         variant: 'secondary',
         size: 'xs',
         class: 'h-5 px-2 text-[11px]',
-        onPress: AppMessage.OpenedPost({ slug: child, openComments: false }),
+        onPlainClick: AppMessage.OpenedPost({ slug: child, openComments: false }),
       }).children(`↪ ${child}`),
     ),
   )
 
 const renderCardFooter = (h: Html.H<AppMessage>, item: FeedItemView, menuOpen: boolean) =>
   h.div.class('mt-2.5 flex flex-wrap items-center gap-1.5').children(
-    Button(h, {
+    LinkButton(h, {
+      href: postHref(item.slug, true),
       variant: item.openComments > 0 ? 'secondary' : 'ghost',
       size: 'xs',
-      onPress: AppMessage.OpenedPost({ slug: item.slug, openComments: true }),
+      onPlainClick: AppMessage.OpenedPost({ slug: item.slug, openComments: true }),
     }).children(
       item.openComments > 0 ? `💬 ${item.openComments} open (${item.totalComments})` : `💬 ${item.totalComments}`,
     ),
-    Button(h, {
+    LinkButton(h, {
+      href: postHref(item.slug, false),
       variant: 'ghost',
       size: 'xs',
-      onPress: AppMessage.OpenedPost({ slug: item.slug, openComments: false }),
+      onPlainClick: AppMessage.OpenedPost({ slug: item.slug, openComments: false }),
     }).children('Open'),
     Button(h, {
       variant: 'ghost',
@@ -162,9 +175,10 @@ export const renderPostCard = (h: Html.H<AppMessage>, item: FeedItemView, model:
       h.div.class('min-w-0 flex-1').children(
         renderActorHeader(h, item),
         renderChainPills(h, item),
-        h.div
-          .class('mt-1 cursor-pointer group')
-          .on('click', () => AppMessage.OpenedPost({ slug: item.slug, openComments: false }))
+        h.a
+          .attr('href', postHref(item.slug, false))
+          .class('mt-1 block cursor-pointer group')
+          .on('click', onPostClick(item.slug, false), { preventDefault: true })
           .children(
             h.h2
               .class('text-[15px] font-semibold leading-snug text-foreground group-hover:underline')
@@ -185,11 +199,12 @@ export const renderPostCard = (h: Html.H<AppMessage>, item: FeedItemView, model:
             ),
           ),
         item.latestComment !== null &&
-          h.div
+          h.a
+            .attr('href', postHref(item.slug, true))
             .class(
-              'mt-2 rounded-lg border border-border/70 bg-muted/30 px-2.5 py-1.5 text-xs text-muted-foreground cursor-pointer hover:bg-muted/50',
+              'mt-2 block rounded-lg border border-border/70 bg-muted/30 px-2.5 py-1.5 text-xs text-muted-foreground cursor-pointer hover:bg-muted/50',
             )
-            .on('click', () => AppMessage.OpenedPost({ slug: item.slug, openComments: true }))
+            .on('click', onPostClick(item.slug, true), { preventDefault: true })
             .children(
               h.span.class('font-medium text-foreground').children(`${item.latestComment.author}: `),
               h.span.children(item.latestComment.body),

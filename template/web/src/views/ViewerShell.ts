@@ -6,7 +6,7 @@ import type { Html } from '@effect/ui/html'
 import type { CommentView } from '../../../src/CommentModel.ts'
 import type { FeedItemView } from '../../../src/Model.ts'
 import { activeItemOf, AppMessage, type AppModel, relativeTime } from '../AppModel.ts'
-import { Avatar, Badge, Button, TextArea, TextInput } from '../ui/primitives.ts'
+import { Avatar, Badge, Button, LinkButton, TextArea, TextInput } from '../ui/primitives.ts'
 import { renderLinkControls } from './PostCard.ts'
 
 const renderSharePanel = (h: Html.H<AppMessage>, item: FeedItemView, model: AppModel) => {
@@ -429,24 +429,25 @@ const renderViewerTopBar = (h: Html.H<AppMessage>, slug: string, item: FeedItemV
   return h.header
     .class('flex items-center justify-between gap-2 border-b border-border bg-card px-2.5 sm:px-3 py-2')
     .children(
-      h.div
-        .class('flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1')
-        .children(
-          Button(h, { variant: 'ghost', size: 'sm', class: 'px-2', onPress: AppMessage.ClosedPost() }).children(
-            h.span.class('sm:hidden').children('←'),
-            h.span.class('hidden sm:inline').children('← Feed'),
+      h.div.class('flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1').children(
+        LinkButton(h, {
+          href: '/',
+          variant: 'ghost',
+          size: 'sm',
+          class: 'px-2',
+          onPlainClick: AppMessage.ClosedPost(),
+        }).children(h.span.class('sm:hidden').children('←'), h.span.class('hidden sm:inline').children('← Feed')),
+        h.div
+          .class('min-w-0 flex-1 flex items-center gap-x-2')
+          .children(
+            h.span.class('truncate text-sm font-semibold text-foreground').children(title),
+            actor !== '' && h.span.class('hidden md:inline truncate text-xs text-muted-foreground').children(actor),
+            item !== undefined &&
+              Badge(h, { variant: 'outline', class: 'hidden sm:inline-flex h-4 px-1.5 text-[10px]' }).children(
+                `v${item.version}`,
+              ),
           ),
-          h.div
-            .class('min-w-0 flex-1 flex items-center gap-x-2')
-            .children(
-              h.span.class('truncate text-sm font-semibold text-foreground').children(title),
-              actor !== '' && h.span.class('hidden md:inline truncate text-xs text-muted-foreground').children(actor),
-              item !== undefined &&
-                Badge(h, { variant: 'outline', class: 'hidden sm:inline-flex h-4 px-1.5 text-[10px]' }).children(
-                  `v${item.version}`,
-                ),
-            ),
-        ),
+      ),
       renderTopBarActions(h, slug, openCount, model),
     )
 }
@@ -456,17 +457,19 @@ const renderViewerChainBar = (h: Html.H<AppMessage>, item: FeedItemView | undefi
   (item.refs.length > 0 || item.referencedBy.length > 0) &&
   h.div.class('flex flex-wrap items-center gap-1.5 border-b border-border/70 bg-muted/20 px-4 py-1.5 text-xs').children(
     ...item.refs.map((ref) =>
-      Button(h, {
+      LinkButton(h, {
+        href: `/${encodeURIComponent(ref)}/`,
         variant: 'outline',
         size: 'xs',
-        onPress: AppMessage.OpenedPost({ slug: ref, openComments: false }),
+        onPlainClick: AppMessage.OpenedPost({ slug: ref, openComments: false }),
       }).children(`↳ Builds on ${ref}`),
     ),
     ...item.referencedBy.map((child) =>
-      Button(h, {
+      LinkButton(h, {
+        href: `/${encodeURIComponent(child)}/`,
         variant: 'secondary',
         size: 'xs',
-        onPress: AppMessage.OpenedPost({ slug: child, openComments: false }),
+        onPlainClick: AppMessage.OpenedPost({ slug: child, openComments: false }),
       }).children(`↪ Follow-up: ${child}`),
     ),
   )
