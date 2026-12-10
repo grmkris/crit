@@ -1,6 +1,6 @@
 /**
  * Comments as the page script (client/comments.ts) uses them, under the page's own address (`…/_crit/comments`):
- * - the team's, at `/<slug>/_crit/comments`: the reader is the person Cloudflare Access admitted. Members comment,
+ * - the team's, at `/<slug>/_crit/comments`: the reader is the signed-in `@yielded/auth` team member. Members comment,
  *   resolve and reopen any thread, and delete only what they wrote.
  * - a visitor's, at `/p/<slug>/_crit/comments` (a public page) or `/s/<token>/<slug>/_crit/comments` (a share link):
  *   the `OUTSIDERS` binding says whether they see nothing of the threads (`none`), only read (`view`) or also write
@@ -43,7 +43,7 @@ import { attempt, bodyOf, guardHeaders, json, refuse } from './Http.ts'
 import { resolve } from './Files.ts'
 import { manifestOf, pageOf, viewOf } from './Store.ts'
 
-/** Who is asking: a member Cloudflare Access admitted, or a guest on one page (by its share link, or because it is public). */
+/** Who is asking: a signed-in team member, or a guest on one page (by its share link, or because it is public). */
 export type Who =
   | { readonly kind: 'member'; readonly slug: string; readonly name: string; readonly keyHash: string }
   | {

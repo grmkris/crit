@@ -11,14 +11,17 @@ it to its copy (`CHANGELOG.md` says how).
 
 ## What crit protects, and how
 
-- **Private pages** are behind Cloudflare Access, and the Worker checks the token Access signs on every private path
-  (signature, application, issuer, expiry). A request without a valid token gets a 403, whatever address it came
-  through.
+- **Private pages and team APIs** require a verified `@yielded/auth` stateful D1 session (`__Host-crit-session` on
+  HTTPS, `HttpOnly`, `SameSite=Lax`), issued only to allowlisted team emails via WebAuthn Passkeys or 6-digit email OTP.
+  Writes also require same-origin + CSRF verification.
 - **A public page** is served only at `/p/<page>/`, and only when the site allows public pages and the page was
   opened.
 - **A share link's** token is 128 random bits in the address, stored only as a hash. It opens one page and can be
   revoked.
-- **The agents' API and `/mcp`** take one publish token, compared by hash.
+- **Per-page partner passwords** are PBKDF2-hashed in D1 and grant an HMAC-signed cookie scoped strictly to that page
+  and password version.
+- **The agents' API and `/mcp`** accept `@yielded/auth` OAuth 2.1 Bearer tokens (PKCE S256 + interactive scope consent),
+  per-agent scoped D1 tokens (`/mcp/<agent-slug>`), or the project's publish token compared by hash.
 - **Secrets in published files** are refused by the publish script and again by the Worker.
 - **Comments** are drawn as text, never as HTML. A visitor's comments are rate-limited.
 

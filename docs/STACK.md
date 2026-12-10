@@ -259,10 +259,8 @@ only for that page.
   `.local/` out of Git. In a worktree the main checkout's copy is used.
 - Unit tests run in vitest (`template/test/*.test.ts`), from any folder. Two of them need Bun on the PATH
   (`test/Built.test.ts`: the committed page script is a fresh build, and a real Markdown render). The journey (`template/test/Journey.native.test.ts`) runs the
-  Worker in workerd through Alchemy's local dev. Local dev has no Cloudflare Access, so the test stands in for it:
-  it hands the Worker its own public keys (`ACCESS_JWKS`) and signs the tokens a member's requests carry. Those keys
-  count only on this machine's own address, the stack refuses them outside `ALCHEMY_TEST_DEV=1`, and `deploy`
-  refuses a shell set up for the tests.
+  Worker in workerd through Alchemy's local dev, using Alchemy's local `SendEmail` simulator to test the real
+  `@yielded/auth` 6-digit email OTP flow end-to-end. `deploy` refuses a shell with `ALCHEMY_TEST_DEV=1`.
 
 ## MCP
 

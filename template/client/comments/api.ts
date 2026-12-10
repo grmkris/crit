@@ -117,7 +117,7 @@ export interface Draft {
   readonly anchorText: string
   readonly parentId: string | null
   readonly body: string
-  /** A guest's name; members are named by Cloudflare Access. */
+  /** A guest's name; members are named by their `@yielded/auth` session. */
   readonly name?: string
 }
 

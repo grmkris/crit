@@ -2,7 +2,7 @@
  * Plans, then deploys this project's crit (alchemy.run.ts). Needed only when the Worker or crit.config.ts change:
  * pages are published, never deployed. Credentials: the account pair scripts/cloud.ts reads, and the publish token
  * from `site.publishEnv`, which becomes the Worker's secret; `CRIT_TEAM` there adds people to the team (team.ts). A shell set up for the local tests is refused: their
- * stand-in for Cloudflare Access must never reach a deploy.
+ * local-test environment flags (`ALCHEMY_TEST_DEV`) must never reach a production deploy.
  *
  *   bun run deploy          plan, then deploy
  *   bun run deploy --plan   plan only

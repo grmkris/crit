@@ -34,7 +34,7 @@ export const NewComment = Schema.Struct({
   anchorText: Schema.String.check(Schema.isMaxLength(300)),
   parentId: Schema.NullOr(CommentId),
   body: Body,
-  /** A guest's name; a member's comes from Cloudflare Access. */
+  /** A guest's name; a member's comes from their `@yielded/auth` session. */
   name: Schema.optionalKey(AuthorName),
 })
 

@@ -4,7 +4,7 @@
  * `/lib/diagrams.js` when it has diagrams.
  *
  * It works wherever the page is open, with the comments under the page's own address (`…/_crit/comments`): signed in
- * at `/<slug>/…` (signed with the email Cloudflare Access admitted), in public at `/p/<slug>/…` and by a share link
+ * at `/<slug>/…` (signed with the active `@yielded/auth` session), in public at `/p/<slug>/…` and by a share link
  * at `/s/<token>/<slug>/…` (a guest types a name once, and the deploy's `outsiders` setting says whether guests
  * write, only read, or see no threads).
  *
