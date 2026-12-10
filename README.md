@@ -22,15 +22,15 @@ is part of the demo. A signed-in teammate resolves a thread; an agent has no way
 
 ## What you need
 
-- **Bun 1.4.4** or later. The scripts and the Markdown renderer run on Bun.
+- **Bun 1.4.5** or later. The scripts and the Markdown renderer run on Bun.
 - **macOS or Linux** to work on crit itself: the lint and typecheck tools ship no Windows build. Publishing and
   deploying need only Bun.
 - **A Cloudflare account** (R2 optional — `storage: 'd1'` stores blobs in D1 with zero R2 setup).
 - **For a team sign-in:** Cloudflare Email Sending enabled on your sender domain (for 6-digit email codes; no
   Cloudflare Zero Trust / Access required) and a domain whose zone is in the account.
-- crit stays aligned with Postbox: **Alchemy 2** (`2.0.0-beta.87`), **Effect 4.1** (`@effect/ui` + `@effect/ui-kit`),
-  **`@yielded/auth`** (`0.1.0-beta.50`), **Drizzle ORM**, and **pele**. A project that copies the template uses its own
-  catalog pins where it has them.
+- crit stays aligned with Postbox: **Alchemy 2** (`2.0.0-beta.88`), **Effect 4.2.1** (`@effect/ui` + `@effect/ui-kit`),
+  **`@yielded/auth`** (`0.1.0-beta.50`), **Drizzle ORM** (`1.0.0-rc.6`), **Vite 8.4.1**, and **pele**. A project that
+  copies the template uses its own catalog pins where it has them.
 
 ## Try it in a few minutes, with no domain and no sign-in
 

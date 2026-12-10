@@ -17,7 +17,7 @@ change under `template/src`, `template/web`, `template/scripts` or `template/sta
 - no file over 500 lines and no function over 80 (cyclomatic <= 20, cognitive <= 15, max depth <= 4);
 - `console` only under `scripts/` and `tools/`;
 - unit tests in Vitest (including `@effect/ui/testing` `Story` tests), the journey in `*.native.test.ts`;
-- stack stays aligned with Postbox: Alchemy v2, Effect 4.1 (`@effect/ui` + `@effect/ui-kit`, zero React),
+- stack stays aligned with Postbox: Alchemy v2, Effect 4.2.1 (`@effect/ui` + `@effect/ui-kit`, zero React),
   `@yielded/auth` (Passkeys + 6-digit Email OTP + OAuth 2.1 MCP), vendored `shadcn-effect` Nova Tailwind v4
   primitives (`template/web/src/ui/`), Vite 8, and `pele`;
 - nothing in `template/` names a project: every such value is in `crit.config.ts`.

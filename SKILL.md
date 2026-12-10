@@ -24,10 +24,10 @@ one config file, deploy once.
 
 The project needs:
 
-- a Cloudflare account you can deploy to, and Bun;
-- stack aligned with Postbox: Alchemy v2 (`2.0.0-beta.87`), Effect 4.1 (`@effect/ui` + `@effect/ui-kit` + `@effect/sql-d1`),
-  `@yielded/auth` (`0.1.0-beta.50` + CIMD patch), Drizzle ORM (`1.0.0-rc.5`), `@simplewebauthn/*`, Vite 8, Tailwind v4,
-  and `pele` (`1.13.0`). Use the project's own catalog pins where matching.
+- a Cloudflare account you can deploy to, and Bun 1.4.5 or later;
+- stack aligned with Postbox: Alchemy v2 (`2.0.0-beta.88`), Effect 4.2.1 (`@effect/ui` + `@effect/ui-kit` +
+  `@effect/sql-d1`), `@yielded/auth` (`0.1.0-beta.50` + CIMD patch), Drizzle ORM (`1.0.0-rc.6`), `@simplewebauthn/*`,
+  Vite 8.4.1, Tailwind v4, and `pele` (`1.13.0`). Use the project's own catalog pins where matching.
 
 Ask the owner four things:
 
@@ -91,11 +91,16 @@ The host sits one level below the zone (`team.example.com`), so Cloudflare's fre
    - **Tests:** `*.test.ts` units run under Vitest from anywhere; `test/Journey.native.test.ts` runs in local `workerd`
      with `bun run test:native`.
 
-   Keep `pages/*` out of Git (the template's `.gitignore` does) and keep the folder **out of the product's release
-   gate and deploy**: a broken page or a crit change must never block or ride along with a release.
+   Keep `pages/*` out of Git (the template's `.gitignore` does) and keep the folder **intentionally decoupled from the
+   product's CI/CD, release gate, and deploy** (no GitHub Actions workflow YAML or duplicate GitHub Secrets needed): a
+   broken page or a crit change must never block or ride along with a product release.
 
-6. **Deploy:** `bun run deploy` (it builds `web/dist` and plans first). It makes the Worker, D1 database, optional R2
-   bucket, `SEND_EMAIL` binding, and its own `<name>-state` store.
+6. **Deploy (agent-invoked sidecar workflow):** `bun run --cwd apps/crit deploy` (or `bun run deploy` inside the folder).
+   The script scrubs inherited `CLOUDFLARE_*` / `CRIT_*` / `ALCHEMY_STAGE` env vars, validates the configured account ID,
+   builds `web/dist`, runs `alchemy plan`, and deploys the Worker, D1 database, optional R2 bucket, `SEND_EMAIL` binding,
+   and its own `<name>-state` store. Whenever an agent or developer edits `apps/crit`, syncs upstream `crit`, or upgrades
+   shared workspace dependencies in the host monorepo, re-run `bun run --cwd apps/crit deploy` directly and verify live
+   HTTP 200 on the site.
 7. **Read back:**
    - signed out, `/` renders the `@effect/ui` LoginView (`200`), `/_crit/api/me` answers `401`, and
      `/.well-known/oauth-protected-resource/mcp` answers `200`;
@@ -104,8 +109,9 @@ The host sits one level below the zone (`team.example.com`), so Cloudflare's fre
    - `bun run publish _template`, then `bun run share _template` prints a link that opens in a private window;
    - with public pages on: `bun run visibility _template public`, then `/p/_template/` opens in a private window,
      while `/_template/` redirects signed-out browsers to `/?next=/_template/`.
-8. **Tell the project's agents:** add one line to the root `AGENTS.md` that points at the folder's `AGENTS.md`,
-   and say there whether pages may hold what only the team may see.
+8. **Tell the project's agents:** add a 1-line note to the host repo's root `AGENTS.md` that points at `apps/crit/AGENTS.md`,
+   states whether pages may hold team-only data, and reminds agents to run `bun run --cwd apps/crit deploy` and verify
+   HTTP 200 whenever `apps/crit` changes or shared workspace dependencies are upgraded.
 
 Connect agents either via **zero-secret OAuth 2.1** (`https://<host>/mcp`) or by minting a dedicated per-agent endpoint
 (`bun run token mint codex --owner you@example.com` or via the UI's **⚡ MCP & Passkeys** modal) at

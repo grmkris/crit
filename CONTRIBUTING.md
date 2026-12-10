@@ -5,7 +5,7 @@ do not need to send yours back. Fixes and improvements that help every copy are 
 
 ## Set up
 
-You need Bun 1.4.4 or later, on macOS or Linux (the lint and typecheck tools ship no Windows build).
+You need Bun 1.4.5 or later, on macOS or Linux (the lint and typecheck tools ship no Windows build).
 
 ```sh
 bun install

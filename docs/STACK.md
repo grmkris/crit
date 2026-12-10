@@ -239,17 +239,17 @@ only for that page.
 
 ## Pins and gates
 
-- **Alchemy 2.0.0-beta.87, Effect 4.1.5** (`@effect/ui`, `@effect/ui-kit`, `@effect/sql-d1`),
-  **`@yielded/auth` 0.1.0-beta.50** (+ Drizzle D1 persistence & `@simplewebauthn/*`),
-  **Tailwind CSS 4.3.5 + Vite 8.3.8** (vendored `shadcn-effect` Nova primitives under `template/web/src/ui/`),
-  **pele 1.13.0, Bun 1.4.4, TypeScript 7.0.2.** — aligned with Postbox.
+- **Alchemy 2.0.0-beta.88, Effect 4.2.1** (`@effect/ui`, `@effect/ui-kit`, `@effect/sql-d1`),
+  **`@yielded/auth` 0.1.0-beta.50** (+ **Drizzle ORM 1.0.0-rc.6** D1 persistence & `@simplewebauthn/*`),
+  **Tailwind CSS 4.3.5 + Vite 8.4.1** (vendored `shadcn-effect` Nova primitives under `template/web/src/ui/`),
+  **pele 1.13.0, Bun 1.4.5, TypeScript 7.0.2.** — aligned with Postbox.
 - **The bar,** set so a copy passes a strict host's checks unchanged. `bun run check` at the root runs:
-  - `oxfmt` (`0.79.0`);
-  - `oxlint` (`1.94.0`) backed by Rust `tsrs-lint` (`tools/oxlint.ts`) + custom anti-slop plugin (`tools/oxlint-plugin.ts`):
+  - `oxfmt` (`0.81.0`);
+  - `oxlint` (`1.96.0`) backed by Rust `tsrs-lint` (`tools/oxlint.ts`) + custom anti-slop plugin (`tools/oxlint-plugin.ts`):
     no floating promises (`void` included), no unsafe `any` or unsafe type assertions, no `throw` in `Effect.gen`, no
     module mocking, no console outside `scripts/`/`tools/`, files <= 500 lines, functions <= 80, cyclomatic <= 20,
     cognitive <= 15;
-  - `@effect/tsgo` (`0.73.2`) + `tsrs` (`7.1.0-beta.tsrs3`, `tools/typecheck.ts`), standalone `tsrs --noEmit`, `tsc --noEmit`,
+  - `@effect/tsgo` (`0.74.2`) + `tsrs` (`7.1.0-beta.tsrs6`, `tools/typecheck.ts`), standalone `tsrs --noEmit`, `tsc --noEmit`,
     and live checker canaries (`tools/checker-canaries.ts`);
   - `knip`, `jscpd` at threshold 0, `repoagents check` (vendored strict skills in `.agents/skills/`), Vite `build:web`,
     and Vitest units (including `effect/ui/testing` `Story` tests).
