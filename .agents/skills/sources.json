@@ -34,9 +34,9 @@
         "LICENSE"
       ],
       "treeSha256": "c2a7a6b2a292b775cd700bfe8440ea07df308ae5bd379f8a037cf6d795f7b2d4",
-      "localTreeSha256": "4864478c2b6a46a94670f6f3d25522cf585711399d856ef299f8deafcf62e793",
+      "localTreeSha256": "1280f9d64be60e2c337c6ecba27585108691604c1438e6f5bca2b2d7535fc3f0",
       "unchanged": false,
-      "adaptation": "Description narrowed to CSS implementation; direction and finish deferred to frontend-design and make-interfaces-feel-better.",
+      "adaptation": "recorded local edits from df7f647",
       "baseCommit": "35e0e8c673854ca34d8e1879038e44834c855dfb"
     },
     "grilling": {
@@ -126,9 +126,9 @@
         "LICENSE"
       ],
       "treeSha256": "d5490ccefce4c472ec34b7d78218e358ed2a5d659a6950f79c084b38c2dc1349",
-      "localTreeSha256": "5020ca4d2b13e07aefa9d68bdafbcdc17e28a6cdcb0a40ea141350d82e896fea",
+      "localTreeSha256": "e63a29e08abbc68f7baff3bb4d2e551f10bf16762a020ad4cbc2b0605328f038",
       "unchanged": false,
-      "adaptation": "Made manual-only (disable-model-invocation: true). agents/openai.yaml disables implicit invocation in Codex.",
+      "adaptation": "recorded local edits from df7f647",
       "baseCommit": "14472d57ac968d1a0322a568077277209b259183"
     }
   }
