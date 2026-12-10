@@ -306,7 +306,7 @@ export const focusAnchor = (state: State, anchorId: string): void => {
   if (target === null) return
   target.scrollIntoView({ behavior: 'smooth', block: 'center' })
   target.classList.remove('cm-flash')
-  void target.offsetWidth
+  target.getBoundingClientRect()
   target.classList.add('cm-flash')
 }
 

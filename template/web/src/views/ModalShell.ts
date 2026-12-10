@@ -27,7 +27,7 @@ export const renderModalDialog = (
     view: (dialog) =>
       h.div.children(
         dialog
-          .portal(h.dialog)
+          .portal(h.div)
           ?.children(
             dialog.backdrop(h.div.class('fixed inset-0 z-40 bg-black/50 backdrop-blur-xs')),
             dialog

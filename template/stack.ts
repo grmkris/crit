@@ -18,7 +18,7 @@ import { joinTeam, type Team } from './team.ts'
 const fromHere = (relative: string): string =>
   path.relative(process.cwd(), fileURLToPath(new URL(relative, import.meta.url)))
 
-const compatibility = { date: '2026-11-27' }
+const compatibility = { date: '2026-12-03' }
 
 export interface DevOptions {
   /** Tests only: how long the clean-up leaves an unused file alone (24 hours when deployed). */

@@ -148,7 +148,10 @@ const buildAuthRuntime = (env: Env, url: URL) =>
     const authSecret = Redacted.make(yield* attempt(() => deriveKeyBase64Url(secret, 'auth-secret')))
     const secure = isSecureOrigin(url)
     // @effect-diagnostics-next-line unstableApiUsage:off -- pinned Effect D1 adapter at the Worker persistence boundary.
-    const sql = D1Client.layer({ db: env.DB })
+    const sql = D1Client.layer({
+      // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- @cloudflare/workers-types declares D1Database separately in ambient index.d.ts and module index.ts.
+      db: env.DB,
+    })
     const database = databaseLayer.pipe(Layer.provide(sql))
     const persistence = AuthPersist.layer.pipe(
       Layer.provide(AuthPersist.Config.layer(authStorage)),

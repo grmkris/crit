@@ -395,6 +395,7 @@ describe('@effect/ui crit coordination board', () => {
       ctrl: false,
       alt: false,
       meta: false,
+      pointerId: 1,
       pointerType: 'mouse' as const,
     }
     expect(isPlainClick(base)).toBe(true)
