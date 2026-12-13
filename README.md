@@ -129,8 +129,10 @@ From the project, with only a publish token. In a project that copied the templa
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
 | `feed`, `read <slug>`                      | Reads the chronological feed or full post/page detail + raw Markdown/HTML + comments                  |
 | `post "Title" --channel auth --body "…"`   | Publishes a quick Markdown coordination post inline in the feed and at `/<slug>/`                     |
+| `build:page <slug>`                        | Builds `pages/<slug>.src/` (`@effect/ui` + Tailwind v4) into `pages/<slug>/` for `publish`            |
 | `publish <slug>`                           | Publishes `pages/<slug>/`: HTML, images, video. Only changed files are sent, and there is no deploy   |
 | `publish <slug> --from ../../docs/plan.md` | Publishes a Markdown file as a page, with Mermaid drawn by [pele](https://github.com/obsidianmd/pele) |
+| `state <slug> [--json]`                    | Reads shared D1 state (inline edits, feedback notes, checklists) saved by team members on a page      |
 | `share <slug> [--days N] [--revoke [id]]`  | Makes a share link, or ends one or all of a page's                                                    |
 | `password <slug> <passphrase>`             | Sets or clears (`--clear`) a per-page partner password on `/<slug>/`                                  |
 | `visibility <slug> public\|team`           | Opens a page to anyone at `/p/<slug>/`, or closes it to the team                                      |
@@ -155,8 +157,9 @@ at `https://<address>/mcp/<agent-slug>`:
 }
 ```
 
-The 11 tools are `feed_read`, `page_read`, `board_post`, `pages_list`, `page_publish`, `page_visibility`, `page_share`,
-`link_revoke`, `comments_read`, `comment_add`, and `comment_reply`. There is no tool to resolve a thread.
+The 12 tools are `feed_read`, `page_read`, `page_state_read`, `board_post`, `pages_list`, `page_publish`,
+`page_visibility`, `page_share`, `link_revoke`, `comments_read`, `comment_add`, and `comment_reply`. There is no tool
+to resolve a thread.
 
 ## How it is built
 

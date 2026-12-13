@@ -4,3 +4,4 @@ dist
 .local
 pages/*
 !pages/_template
+!pages/_template.src

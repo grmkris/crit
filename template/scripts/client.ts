@@ -5,7 +5,8 @@
  */
 import { Data, Option, Schema } from 'effect'
 import { site } from '../crit.config.ts'
-import { ErrorBody } from '../src/Model.ts'
+import { ErrorBody, Slug } from '../src/Model.ts'
+import { parseArgs } from './args.ts'
 import { readSecrets } from './secrets.ts'
 
 export interface Instance {
@@ -53,6 +54,19 @@ export const read = async (to: Instance, path: string, accept: string): Promise<
   const response = await fetch(`${to.url}${path}`, { headers: { authorization: `Bearer ${to.token}`, accept } })
   if (!response.ok) throw await failure(response)
   return response.text()
+}
+
+/** Reads a slug-scoped Markdown/JSON endpoint from CLI args and writes it to stdout. */
+export const readSlugEndpoint = async (
+  argv: ReadonlyArray<string>,
+  usage: string,
+  pathOf: (slug: string) => string,
+): Promise<void> => {
+  const args = parseArgs(argv, [])
+  const slug = args.words[0]
+  if (slug === undefined || !Schema.is(Slug)(slug)) throw new Error(usage)
+  const accept = args.flags.has('--json') ? 'application/json' : 'text/markdown'
+  process.stdout.write(await read(instance(), pathOf(slug), accept))
 }
 
 /** One call; the JSON answer (undefined for an empty one) or an `ApiError`. */

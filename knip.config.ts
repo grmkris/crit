@@ -10,8 +10,23 @@ export default {
     'examples/demo': { entry: ['alchemy.run.ts'] },
     // The recipe a project copies: the stack file, the Worker, the page script, the scripts and the tests are entries.
     template: {
-      entry: ['alchemy.run.ts', 'src/Worker.ts', 'web/src/entry.ts', 'client/comments.ts', 'scripts/*.ts'],
-      project: ['*.ts', 'src/**/*.ts', 'web/src/**/*.ts', 'client/**/*.ts', 'scripts/**/*.ts', 'test/**/*.ts'],
+      entry: [
+        'alchemy.run.ts',
+        'src/Worker.ts',
+        'web/src/entry.ts',
+        'pages/_template.src/entry.ts',
+        'client/comments.ts',
+        'scripts/*.ts',
+      ],
+      project: [
+        '*.ts',
+        'src/**/*.ts',
+        'web/src/**/*.ts',
+        'pages/_template.src/**/*.ts',
+        'client/**/*.ts',
+        'scripts/**/*.ts',
+        'test/**/*.ts',
+      ],
       ignoreDependencies: ['@effect/language-service', 'tailwindcss', 'tw-animate-css'],
     },
   },

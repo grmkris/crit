@@ -111,6 +111,7 @@ const handshake = async (to: Instance) => {
   expect(tools.map((item) => item.name)).toEqual([
     'feed_read',
     'page_read',
+    'page_state_read',
     'board_post',
     'pages_list',
     'page_publish',
@@ -124,6 +125,7 @@ const handshake = async (to: Instance) => {
   expect(tools.filter((item) => item.annotations.readOnlyHint).map((item) => item.name)).toEqual([
     'feed_read',
     'page_read',
+    'page_state_read',
     'pages_list',
     'comments_read',
   ])
@@ -137,6 +139,9 @@ const working = async (to: Instance) => {
     await tool('page_publish', { slug: 'finding', html, assets: [{ path: 'data.json', text: '{"n":1}' }] }),
   ).toMatch(/^Published finding, version 1 \(2 files\)/u)
   expect(await tool('pages_list')).toContain('- finding: "From an agent", version 1, team')
+  expect(await tool('page_state_read', { slug: 'finding' })).toContain('No saved page state yet.')
+  await call(to, { method: 'PUT', path: '/api/pages/finding/state/notes', json: { value: 'Needs one tweak' } })
+  expect(await tool('page_state_read', { slug: 'finding' })).toContain('Needs one tweak')
   const opened = await tool('page_visibility', { slug: 'finding', visibility: 'public' })
   expect(opened).toContain(`Anyone opens it at ${to.url}/p/finding/.`)
   expect((await fetch(`${to.url}/p/finding/`)).status).toBe(200)

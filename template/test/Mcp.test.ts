@@ -18,6 +18,7 @@ describe('the MCP tools', () => {
   it('say truthfully which only read and which write, replace or end something', () => {
     expect(hint('feed_read')).toMatchObject({ readOnlyHint: true, destructiveHint: false })
     expect(hint('page_read')).toMatchObject({ readOnlyHint: true, destructiveHint: false })
+    expect(hint('page_state_read')).toMatchObject({ readOnlyHint: true, destructiveHint: false })
     expect(hint('pages_list')).toMatchObject({ readOnlyHint: true, destructiveHint: false })
     expect(hint('comments_read')).toMatchObject({ readOnlyHint: true, destructiveHint: false })
     expect(hint('board_post')).toMatchObject({ readOnlyHint: false, destructiveHint: false })

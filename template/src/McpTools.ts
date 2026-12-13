@@ -4,12 +4,11 @@
  * accurate `readOnlyHint` for `code_query`). Every tool ends in the same code as the HTTP API, so guards, limits,
  * scopes, verified `<agent> via <owner>` attribution, and "agents answer, people resolve" hold here too.
  */
-import { Effect, Option, Schema } from 'effect'
+import { Effect } from 'effect'
 import { type AgentPrincipal, requireScope } from './AgentAuth.ts'
 import { changeVisibility, makeLink, revoke } from './Api.ts'
 import { formatActor, mergeRefs, renderPostHtml } from './Board.ts'
 import { commentAs, filterFrom, markdownOf, replyAs, threadsFor } from './CommentApi.ts'
-import { AgentComment, AgentReply, CommentId } from './CommentModel.ts'
 import { randomToken } from './Crypto.ts'
 import { type Env, hasTeam } from './Env.ts'
 import {
@@ -21,77 +20,29 @@ import {
   storeTextFiles,
 } from './Feed.ts'
 import { type Refused, refuse, type Unavailable } from './Http.ts'
+import {
+  decodeBoardPost,
+  decodeCommentAdd,
+  decodeFeedRead,
+  decodePageRead,
+  decodePublish,
+  decodeRead,
+  decodeReply,
+  decodeRevoke,
+  decodeShare,
+  decodeToolInput as input,
+  decodeVisibility,
+  maxAsset,
+  maxAssets,
+  maxHtml,
+  type PublishInput,
+} from './McpSchemas.ts'
 import { parseTags } from './Meta.ts'
-import { BoardPostRequest, LinkId, ManifestEntry, type PageView, Slug, Visibility } from './Model.ts'
+import type { PageView, Visibility } from './Model.ts'
+import { readStateMarkdown } from './PageState.ts'
 import { commitVersion } from './Publish.ts'
 import { listedPages, viewOf } from './Store.ts'
 import { nowIso } from './Time.ts'
-
-const maxHtml = 1024 * 1024
-const maxAsset = 512 * 1024
-const maxAssets = 50
-
-const Asset = Schema.Struct({
-  path: ManifestEntry.fields.path,
-  text: Schema.String.check(Schema.isMaxLength(maxAsset)),
-})
-const FeedReadInput = Schema.Struct({
-  channel: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
-  agent: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(60))),
-  owner: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(60))),
-  mentions: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
-  kind: Schema.optionalKey(Schema.Literals(['page', 'post'])),
-  needsReview: Schema.optionalKey(Schema.Boolean),
-  q: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(120))),
-  since: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
-  limit: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(100))),
-})
-const PageReadInput = Schema.Struct({ slug: Slug })
-const PublishInput = Schema.Struct({
-  slug: Slug,
-  title: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))),
-  html: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(maxHtml))),
-  markdown: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(maxHtml))),
-  assets: Schema.optionalKey(Schema.Array(Asset).check(Schema.isMaxLength(maxAssets))),
-  note: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(1000))),
-  tags: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isMaxLength(40))).check(Schema.isMaxLength(8))),
-  refs: Schema.optionalKey(Schema.Array(Slug).check(Schema.isMaxLength(20))),
-  agent: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(60))),
-  owner: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(60))),
-  allowSecrets: Schema.optionalKey(Schema.Boolean),
-  public: Schema.optionalKey(Schema.Boolean),
-})
-const ShareInput = Schema.Struct({
-  slug: Slug,
-  days: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(3650))),
-})
-const RevokeInput = Schema.Struct({ slug: Slug, id: Schema.optionalKey(LinkId) })
-const VisibilityInput = Schema.Struct({ slug: Slug, visibility: Visibility })
-const ReadInput = Schema.Struct({
-  page: Schema.optionalKey(Schema.String),
-  status: Schema.optionalKey(Schema.Literals(['open', 'resolved', 'all'])),
-  since: Schema.optionalKey(Schema.String),
-})
-const CommentAddInput = Schema.Struct({ slug: Slug, ...AgentComment.fields })
-const ReplyInput = Schema.Struct({ thread: CommentId, ...AgentReply.fields })
-
-const closed = { onExcessProperty: 'error' } as const
-const decodeFeedRead = Schema.decodeUnknownOption(FeedReadInput, closed)
-const decodePageRead = Schema.decodeUnknownOption(PageReadInput, closed)
-const decodeBoardPost = Schema.decodeUnknownOption(BoardPostRequest, closed)
-const decodePublish = Schema.decodeUnknownOption(PublishInput, closed)
-const decodeShare = Schema.decodeUnknownOption(ShareInput, closed)
-const decodeRevoke = Schema.decodeUnknownOption(RevokeInput, closed)
-const decodeVisibility = Schema.decodeUnknownOption(VisibilityInput, closed)
-const decodeRead = Schema.decodeUnknownOption(ReadInput, closed)
-const decodeCommentAdd = Schema.decodeUnknownOption(CommentAddInput, closed)
-const decodeReply = Schema.decodeUnknownOption(ReplyInput, closed)
-
-const input = <A>(decode: (value: unknown) => Option.Option<A>, value: unknown) =>
-  Option.match(decode(value), {
-    onNone: () => refuse(400, 'invalid_arguments'),
-    onSome: (decoded) => Effect.succeed(decoded),
-  })
 
 export interface Tool {
   readonly name: string
@@ -332,6 +283,16 @@ export const tools: ReadonlyArray<Tool> = [
     inputSchema: object({ slug: slugProperty }, ['slug']),
     annotations: hints(true, false, true),
     run: pageRead,
+  },
+  {
+    name: 'page_state_read',
+    title: 'Read shared page state',
+    description:
+      'Read shared D1 JSON state saved by team members on an interactive page (inline edits, feedback notes, checkboxes) as Markdown.',
+    inputSchema: object({ slug: slugProperty }, ['slug']),
+    annotations: hints(true, false, true),
+    run: (env, _origin, args, principal) =>
+      Effect.flatMap(input(decodePageRead, args), ({ slug }) => readStateMarkdown(env, slug, principal)),
   },
   {
     name: 'board_post',

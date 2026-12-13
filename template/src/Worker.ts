@@ -24,6 +24,7 @@ import { mcp, mcpAgentOf } from './Mcp.ts'
 import { type PageView, reservedSlugs, Slug } from './Model.ts'
 import { handleOAuth, isOAuthPath } from './OAuth.ts'
 import { activePagePassword, handlePartnerPasswordPost, partnerGatePage, verifyPartnerCookie } from './PartnerAuth.ts'
+import { handleTeamState, stateRest } from './PageState.ts'
 import { servePage } from './Serve.ts'
 import { indexPage, notHere, notice } from './Shell.ts'
 import { listedPages, pageOf, sharedPage, viewOf } from './Store.ts'
@@ -120,7 +121,26 @@ const serveSpaAsset = Effect.fn('crit.spa.asset')(function* (request: Request, e
   return new Response(res.body, { status: res.status, headers })
 })
 
-/** Serves raw page files (and comments API) for `/_crit/raw/<slug>/*` inside the Viewer Shell iframe. */
+/** Handles team-only page subroutes (`_crit/comments`, `_crit/state`) for both direct and raw iframe routes. */
+const teamPageSubroute = Effect.fn('crit.team.subroute')(function* (
+  request: Request,
+  env: Env,
+  url: URL,
+  email: string,
+  address: Address,
+) {
+  const rest = commentsRest(address.path)
+  if (rest !== undefined) {
+    return Option.some(yield* comments(request, env, yield* memberOf(env, email, address.slug), url, rest))
+  }
+  const statePath = stateRest(address.path)
+  if (statePath !== undefined) {
+    return Option.some(yield* handleTeamState(request, env, address.slug, nameOf(env, email), statePath))
+  }
+  return Option.none<Response>()
+})
+
+/** Serves raw page files (and comments/state APIs) for `/_crit/raw/<slug>/*` inside the Viewer Shell iframe. */
 const teamRawPage = Effect.fn('crit.team.raw')(function* (
   request: Request,
   env: Env,
@@ -130,10 +150,8 @@ const teamRawPage = Effect.fn('crit.team.raw')(function* (
 ) {
   const page = yield* pageOf(env.DB, address.slug)
   if (Option.isNone(page)) return notHere()
-  const rest = commentsRest(address.path)
-  if (rest !== undefined) {
-    return yield* comments(request, env, yield* memberOf(env, email, address.slug), url, rest)
-  }
+  const sub = yield* teamPageSubroute(request, env, url, email, address)
+  if (Option.isSome(sub)) return sub.value
   if (!reading(request)) return text('Method not allowed.', 405)
   return yield* servePage(request, env, viewOf(page.value), address, `/_crit/raw/${address.slug}/`)
 })
@@ -150,10 +168,8 @@ const team = Effect.fn('crit.team')(function* (request: Request, env: Env, url: 
   if (address === undefined) return notHere()
   const page = yield* pageOf(env.DB, address.slug)
   if (Option.isNone(page)) return notHere()
-  const rest = commentsRest(address.path)
-  if (rest !== undefined) {
-    return yield* comments(request, env, yield* memberOf(env, email, address.slug), url, rest)
-  }
+  const sub = yield* teamPageSubroute(request, env, url, email, address)
+  if (Option.isSome(sub)) return sub.value
   if (!reading(request)) return text('Method not allowed.', 405)
   if (address.path === undefined) return redirect(`/${address.slug}/${url.search}`)
   const isPageRoot = address.path === '' || address.path === 'index.html'

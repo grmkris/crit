@@ -79,10 +79,12 @@ The host sits one level below the zone (`team.example.com`), so Cloudflare's fre
    code), so the code itself should pass. What a strict repository still has to adjust:
    - **Formatter and linter:** ignore `src/lib/*.js` (the built page script and its small helper) and `pages/`.
    - **Console in scripts:** allow `console` under `scripts/`, as for the project's own tooling.
-   - **TypeScript:** allow `experimentalApiUsage: "off"` under `web/**/*` and `test/FeedUi.test.ts` (for `@effect/ui`),
-     and allow Node builtins / `process.env` under `scripts/**/*`, `alchemy.run.ts`, and `stack.ts`.
-   - **Unused-code check:** include `alchemy.run.ts`, `src/Worker.ts`, `client/comments.ts`, `scripts/*.ts`, and
-     `test/**/*.test.ts` as entries, and `web/src/**/*.ts` in project files.
+   - **TypeScript:** allow `experimentalApiUsage: "off"` under `web/**/*`, `pages/_template.src/**/*`, and
+     `test/FeedUi.test.ts` (for `@effect/ui`), and allow Node builtins / `process.env` under `scripts/**/*`,
+     `alchemy.run.ts`, and `stack.ts`.
+   - **Unused-code check:** include `alchemy.run.ts`, `src/Worker.ts`, `pages/_template.src/entry.ts`,
+     `client/comments.ts`, `scripts/*.ts`, and `test/**/*.test.ts` as entries, and `web/src/**/*.ts` +
+     `pages/_template.src/**/*.ts` in project files.
    - **Dependency-graph check:** the folder imports nothing from the project and nothing imports it. The Worker imports
      static assets with `?raw`, which a strict graph check may need to allow.
    - **Checks that walk the disk:** skip `.alchemy/` and `pages/` (drafts, not in Git).

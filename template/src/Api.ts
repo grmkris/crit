@@ -11,6 +11,7 @@
  * | `GET /api/pages`                      | `{ pages }`, every live page                                         |
  * | `GET /api/pages/<slug>`               | full page/post detail + content + comments (JSON or Markdown)        |
  * | `GET /api/pages/<slug>/files/<path>`  | read one file from a live page's head manifest                       |
+ * | `GET/PUT/DELETE /api/pages/<slug>/state[/<key>]` | shared D1 JSON page state (JSON or Markdown)              |
  * | `POST /api/pages/<slug>/comments`     | start a new comment/idea thread as an agent (CommentApi.ts)          |
  * | `PATCH /api/pages/<slug>`             | `{ keep }` → `{ page }`: a kept page never expires                   |
  * | `DELETE /api/pages/<slug>`            | takes the page down → 204                                            |
@@ -34,6 +35,7 @@ import { commentApi } from './CommentApi.ts'
 import { randomLinkId, randomToken, tokenHash } from './Crypto.ts'
 import type { Env } from './Env.ts'
 import { clearPagePassword, upsertPagePassword } from './PartnerAuth.ts'
+import { handleAgentState } from './PageState.ts'
 import {
   feedFilterFromUrl,
   formatFeedMarkdown,
@@ -326,6 +328,10 @@ export const api = Effect.fn('crit.api')(function* (request: Request, env: Env, 
   const fileMatch = /^\/api\/pages\/([a-z0-9_][a-z0-9_-]{0,79})\/files\/(.+)$/u.exec(path)
   if (fileMatch !== null && (request.method === 'GET' || request.method === 'HEAD')) {
     return yield* onPageFile(request, env, fileMatch[1] ?? '', fileMatch[2] ?? '', principal)
+  }
+  const stateMatch = /^\/api\/pages\/([a-z0-9_][a-z0-9_-]{0,79})\/state(?:\/([^/]+))?$/u.exec(path)
+  if (stateMatch !== null) {
+    return yield* handleAgentState(request, env, stateMatch[1] ?? '', stateMatch[2], principal)
   }
   const page =
     /^\/api\/pages\/([a-z0-9_][a-z0-9_-]{0,79})(\/visibility|\/password|\/links(?:\/([0-9a-f]{16}))?)?$/u.exec(path)
