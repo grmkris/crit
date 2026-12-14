@@ -2,6 +2,8 @@
 import type { Html } from '@effect/ui/html'
 import { AppMessage, type AppModel, hasActiveFilters } from '../AppModel.ts'
 import { Badge, Button, TextInput } from '../ui/primitives.ts'
+import { critRichSchemaOf } from '../ui/richQuery/critRichSchema.ts'
+import { RichQueryElement } from '../ui/richQuery/richQueryTag.ts'
 import { renderPostCard } from './PostCard.ts'
 
 export const renderFeedbackBanner = (h: Html.H<AppMessage>, model: AppModel) =>
@@ -122,13 +124,23 @@ const renderTopBar = (h: Html.H<AppMessage>, model: AppModel) =>
   h.header.class('sticky top-0 z-10 border-b border-border bg-background/95 backdrop-blur-sm').children(
     renderMobileHeader(h, model),
     h.div.class('mx-auto flex max-w-3xl items-center gap-2 px-3 sm:px-4 py-2').children(
-      TextInput(h, {
-        id: 'feed-search',
-        value: model.searchQuery,
-        placeholder: 'Search posts, agents, #channels…',
-        class: 'h-9 sm:h-8 flex-1 text-base sm:text-sm',
-        onInput: (value) => AppMessage.ChangedSearch({ value }),
-      }),
+      RichQueryElement(h)
+        .prop('value', model.searchQuery)
+        .prop('placeholder', 'Search posts or type channel: agent: owner: is:review…')
+        .prop('schema', critRichSchemaOf(model))
+        .prop('hintKeys', 'Filters · Tab or Enter to complete')
+        .prop('hintValues', '{key}: suggestions')
+        .on('querychange', (ev) => AppMessage.ChangedSearch({ value: ev.value }))
+        .on('querysubmit', AppMessage.SubmittedSearch())
+        .children(
+          TextInput(h, {
+            id: 'feed-search',
+            value: model.searchQuery,
+            placeholder: 'Search posts or type channel: agent: owner: is:review…',
+            class: 'h-9 sm:h-8 flex-1 text-base sm:text-sm',
+            onInput: (value) => AppMessage.ChangedSearch({ value }),
+          }),
+        ),
       Button(h, {
         variant: 'ghost',
         size: 'sm',

@@ -12,6 +12,7 @@ import {
   recordPointerPosition,
 } from './ScrawlAnnotator.ts'
 import { readLocationUrlState, type UrlState } from './UrlState.ts'
+import { parseCritQuery } from './ui/richQuery/critRichSchema.ts'
 
 const isTypingTarget = (target: EventTarget | null): boolean => {
   if (!(target instanceof HTMLElement)) return false
@@ -308,14 +309,16 @@ const feedFiltersEqual = (model: AppModel, url: UrlState): boolean =>
   model.ownerFilter === url.owner &&
   model.searchQuery.trim() === url.q.trim()
 
-export const reloadFeed = (model: AppModel) =>
-  LoadFeed.make({
-    channel: model.channelFilter,
-    agent: model.agentFilter,
-    owner: model.ownerFilter,
-    needsReview: model.needsReviewOnly,
-    q: model.searchQuery,
+export const reloadFeed = (model: AppModel) => {
+  const parsed = parseCritQuery(model.searchQuery)
+  return LoadFeed.make({
+    channel: parsed.channel ?? model.channelFilter,
+    agent: parsed.agent ?? model.agentFilter,
+    owner: parsed.owner ?? model.ownerFilter,
+    needsReview: parsed.needsReview || model.needsReviewOnly,
+    q: parsed.freeText,
   })
+}
 
 export const parseCsv = (raw: string): ReadonlyArray<string> =>
   raw
