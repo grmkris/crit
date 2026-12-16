@@ -1,6 +1,6 @@
 /** Rich Markdown post composer modal: formatting toolbar, Write/Preview tabs, clipboard paste & file attachments. */
-import type { View } from '@effect/ui'
-import type { Html } from '@effect/ui/html'
+import type { View } from 'effect/ui'
+import type { Html } from 'effect/ui/html'
 import { AppMessage, type AppModel, type ComposeAttachment, type ComposeFormatKind } from '../AppModel.ts'
 import { Button, TextArea, TextInput } from '../ui/primitives.ts'
 import { renderModalDialog } from './ModalShell.ts'

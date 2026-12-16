@@ -1,5 +1,5 @@
-import { Command, UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { Command, UiSchema } from 'effect/ui'
+import { Html } from 'effect/ui/html'
 import { Effect, Schema } from 'effect'
 import { loadPageState, savePageStateKey } from '../../web/src/ui/pageState.ts'
 import { Badge, Button, TextArea } from '../../web/src/ui/primitives.ts'

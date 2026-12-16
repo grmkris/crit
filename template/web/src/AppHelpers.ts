@@ -1,5 +1,5 @@
 /** Subscriptions, keyboard shortcuts, iframe bridge, and pure state helpers for the crit `@effect/ui` app. */
-import { Subscription } from '@effect/ui'
+import { Subscription } from 'effect/ui'
 import { Effect, Option, Queue, Schema, Stream } from 'effect'
 import { activeItemOf, AppMessage, type AppModel, urlStateOf } from './AppModel.ts'
 import { ControlReviewModeCmd, LoadComments, LoadFeed, SyncUrlCmd } from './Commands.ts'

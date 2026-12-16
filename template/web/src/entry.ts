@@ -1,6 +1,6 @@
 import './styles.css'
 import { Effect, Layer } from 'effect'
-import { BrowserHost } from '@effect/ui/html'
+import { BrowserHost } from 'effect/ui/html'
 import { App } from './App.ts'
 import { defineRichQueryElement } from './ui/richQuery/richQueryElement.ts'
 

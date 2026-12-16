@@ -1,5 +1,5 @@
 /** Root `@effect/ui` crit coordination board, `@yielded/auth` LoginView, and click-to-expand Viewer Shell. */
-import { Html } from '@effect/ui/html'
+import { Html } from 'effect/ui/html'
 import {
   agentFieldPatch,
   clearedFiltersModel,

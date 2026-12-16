@@ -2,7 +2,7 @@
  * Viewer Shell (`/<slug>/`): wraps the raw page (`/_crit/raw/<slug>/`) in a full-height same-origin
  * iframe with a slim coordination top bar, Share/Visibility popover, and slide-over Comments Drawer.
  */
-import type { Html } from '@effect/ui/html'
+import type { Html } from 'effect/ui/html'
 import type { CommentView } from '../../../src/CommentModel.ts'
 import type { FeedItemView } from '../../../src/Model.ts'
 import { activeItemOf, AppMessage, type AppModel, relativeTime } from '../AppModel.ts'

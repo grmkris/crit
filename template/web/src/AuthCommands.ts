@@ -1,5 +1,5 @@
 /** `@effect/ui` Commands for `@yielded/auth` Passkeys, 6-digit Email OTP, Logout, and OAuth 2.1 MCP grants. */
-import { Command } from '@effect/ui'
+import { Command } from 'effect/ui'
 import { Effect, Schema } from 'effect'
 import { ApiClient } from './ApiClient.ts'
 import { AppMessage } from './AppModel.ts'

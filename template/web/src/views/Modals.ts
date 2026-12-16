@@ -6,7 +6,7 @@
  *   - Per-Agent URLs (`mysi` Gateway Code Mode + `/mcp/<agent>` Bearer tokens)
  *   - Passkeys (WebAuthn enrollment + management via `@yielded/auth`)
  */
-import type { Html } from '@effect/ui/html'
+import type { Html } from 'effect/ui/html'
 import { AppMessage, type AppModel, type MintedAgent } from '../AppModel.ts'
 import { Badge, Button, TextInput } from '../ui/primitives.ts'
 import { renderModalDialog } from './ModalShell.ts'

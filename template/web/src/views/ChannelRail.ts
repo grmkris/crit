@@ -1,5 +1,5 @@
 /** Left channels rail on desktop (`md+`) and slide-over channels drawer on mobile (`< md`). */
-import type { Html } from '@effect/ui/html'
+import type { Html } from 'effect/ui/html'
 import { AppMessage, type AppModel } from '../AppModel.ts'
 import { Button } from '../ui/primitives.ts'
 

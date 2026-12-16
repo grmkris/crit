@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Effect } from 'effect'
-import { Story } from '@effect/ui/testing'
+import { Story } from 'effect/ui/testing'
 import { App } from '../web/src/App.ts'
 import { AppMessage, handoffPromptOf, relativeTime } from '../web/src/AppModel.ts'
 import {

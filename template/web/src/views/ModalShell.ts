@@ -1,7 +1,7 @@
 /** Shared `@effect/ui-kit` modal Dialog shell with native portal, focus trap, Escape, and backdrop click-to-close. */
-import type { View } from '@effect/ui'
-import type { Html } from '@effect/ui/html'
-import { Dialog } from '@effect/ui-kit'
+import type { View } from 'effect/ui'
+import type { Html } from 'effect/ui/html'
+import { Dialog } from 'effect/ui/kit'
 import type { AppMessage } from '../AppModel.ts'
 import { Button } from '../ui/primitives.ts'
 

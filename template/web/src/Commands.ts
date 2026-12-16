@@ -1,5 +1,5 @@
 /** `effect/ui` Commands for the crit coordination feed, viewer shell, comments, share controls, and MCP tokens. */
-import { Command } from '@effect/ui'
+import { Command } from 'effect/ui'
 import { Effect, Schema } from 'effect'
 import { Visibility } from '../../src/Model.ts'
 import { ApiClient, AuthRequiredError } from './ApiClient.ts'

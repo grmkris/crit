@@ -1,5 +1,5 @@
 /** Effect Schema state model and message union for the `effect/ui` crit coordination board & viewer shell. */
-import { UiSchema } from '@effect/ui'
+import { UiSchema } from 'effect/ui'
 import { Schema } from 'effect'
 import { CommentView } from '../../src/CommentModel.ts'
 import { AgentTokenView, FeedItemView, LinkResponse, OAuthGrantView, PasskeyView, Visibility } from '../../src/Model.ts'
