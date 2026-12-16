@@ -6,18 +6,20 @@ import { critRichSchemaOf } from '../ui/richQuery/critRichSchema.ts'
 import { RichQueryElement } from '../ui/richQuery/richQueryTag.ts'
 import { renderPostCard } from './PostCard.ts'
 
-export const renderFeedbackBanner = (h: Html.H<AppMessage>, model: AppModel) =>
-  (model.error !== null || model.toast !== null) &&
-  h.div
+export const renderFeedbackBanner = (h: Html.H<AppMessage>, model: AppModel) => {
+  const text = (model.error ?? model.toast ?? '').trim()
+  if (text === '') return false
+  return h.div
     .class(
       model.error !== null
         ? 'flex items-center justify-between border-b border-destructive/25 bg-destructive/10 px-4 py-2 text-xs font-medium text-destructive'
         : 'flex items-center justify-between border-b border-emerald-500/25 bg-emerald-500/10 px-4 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300',
     )
     .children(
-      h.span.children(model.error ?? model.toast ?? ''),
+      h.span.children(text),
       Button(h, { variant: 'ghost', size: 'icon-xs', onPress: AppMessage.ClearedFeedback() }).children('✕'),
     )
+}
 
 const filterPill = (
   h: Html.H<AppMessage>,
@@ -52,9 +54,15 @@ const renderMobileHeader = (h: Html.H<AppMessage>, model: AppModel) =>
         .on('click', () => AppMessage.ToggledMobileNav())
         .children(model.channelFilter !== null ? `#${model.channelFilter}` : (model.me?.title ?? 'crit')),
     ),
-    h.div
-      .class('flex items-center gap-1.5 shrink-0')
-      .children(Button(h, { variant: 'default', size: 'sm', onPress: AppMessage.OpenedCompose() }).children('+ Post')),
+    h.div.class('flex items-center gap-1.5 shrink-0').children(
+      Button(h, {
+        variant: 'ghost',
+        size: 'icon-xs',
+        title: model.theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode',
+        onPress: AppMessage.ToggledTheme(),
+      }).children(model.theme === 'dark' ? '☀' : '☾'),
+      Button(h, { variant: 'default', size: 'sm', onPress: AppMessage.OpenedCompose() }).children('+ Post'),
+    ),
   )
 
 const renderFilterStrip = (h: Html.H<AppMessage>, model: AppModel) => {

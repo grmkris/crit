@@ -41,6 +41,17 @@ const PendingCommentAttachmentSchema = Schema.Struct({
 })
 
 const VoiceLangSchema = Schema.Literals(['en-US', 'sl-SI'])
+const ThemeSchema = Schema.Literals(['light', 'dark'])
+type Theme = typeof ThemeSchema.Type
+
+const readSavedTheme = (): Theme => {
+  if (typeof window === 'undefined') return 'light'
+  try {
+    return window.localStorage.getItem('crit-theme') === 'dark' ? 'dark' : 'light'
+  } catch {
+    return 'light'
+  }
+}
 
 export const AppModel = Schema.Struct({
   loading: Schema.Boolean,
@@ -98,6 +109,7 @@ export const AppModel = Schema.Struct({
   newAgentOwner: Schema.String,
   mintedAgent: Schema.NullOr(MintedAgentSchema),
   // Feedback
+  theme: ThemeSchema,
   busy: Schema.Boolean,
   toast: Schema.NullOr(Schema.String),
   error: Schema.NullOr(Schema.String),
@@ -217,6 +229,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   ClickedRevokeToken: { id: Schema.String },
   RevokedToken: { id: Schema.String },
   PressedShortcut: { key: Schema.Literals(['/', 'Escape', 'n']) },
+  ToggledTheme: {},
   ClearedFeedback: {},
   FailedAction: { message: Schema.String },
 })
@@ -273,6 +286,7 @@ export const initialModel = (url: UrlState = emptyUrlState): AppModel => ({
   newAgentName: '',
   newAgentOwner: '',
   mintedAgent: null,
+  theme: readSavedTheme(),
   busy: false,
   toast: null,
   error: null,

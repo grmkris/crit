@@ -31,6 +31,7 @@ import {
 import {
   AddCommentCmd,
   ApplyComposeFormatCmd,
+  ApplyThemeCmd,
   AutoPostScrawlCmd,
   ClearPasswordCmd,
   ControlReviewModeCmd,
@@ -463,6 +464,10 @@ export const App = Html.component({
         return $.set(next).run(...stopReviewCmds($.model), syncUrl(next))
       }
       return $
+    },
+    ToggledTheme: ($) => {
+      const next = $.model.theme === 'dark' ? 'light' : 'dark'
+      return $.evolve({ theme: next }).run(ApplyThemeCmd.make({ theme: next }))
     },
     ClearedFeedback: ($) => $.evolve({ toast: null, error: null }),
     FailedAction: ($, { message }) => $.evolve({ busy: false, loading: false, error: message }),

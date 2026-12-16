@@ -5,7 +5,40 @@ import { ApiClient } from './ApiClient.ts'
 import { AppMessage } from './AppModel.ts'
 import { enrollPasskey, listPasskeys, removePasskey, signInWithPasskey } from './PasskeyClient.ts'
 
-const errMsg = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause))
+const friendlyAuthTags: Record<string, string> = {
+  PasskeyActionRequired: 'Fresh sign-in required to manage passkeys. Please sign out and sign back in, then retry.',
+  PasskeyRejected: 'Passkey request was cancelled or rejected.',
+  PasskeyUnavailable: 'Passkeys are unavailable on this browser or device.',
+  AuthenticationRequired: 'Your session expired. Please sign in again.',
+  NotAllowedError: 'Passkey prompt was cancelled or timed out.',
+  InvalidStateError: 'This device already has a passkey enrolled for this account.',
+}
+
+const tagOf = (value: unknown): string | undefined => {
+  if (typeof value !== 'object' || value === null) return undefined
+  const rawTag: unknown = Object.getOwnPropertyDescriptor(value, '_tag')?.value
+  if (typeof rawTag === 'string' && rawTag.trim() !== '') return rawTag
+  if ('name' in value && typeof value.name === 'string' && value.name !== 'Error' && value.name.trim() !== '') {
+    return value.name
+  }
+  return undefined
+}
+
+const errMsg = (cause: unknown): string => {
+  const tag = tagOf(cause)
+  const friendly = tag !== undefined ? friendlyAuthTags[tag] : undefined
+  if (friendly !== undefined) return friendly
+  if (cause instanceof Error) {
+    const msg = cause.message.trim()
+    if (msg !== '') return msg
+    const nested = tagOf(cause.cause)
+    if (nested !== undefined) return friendlyAuthTags[nested] ?? nested
+    if (tag !== undefined) return tag
+  }
+  if (tag !== undefined) return tag
+  const fallback = String(cause).trim()
+  return fallback !== '' && fallback !== '[object Object]' ? fallback : 'Passkey or auth request failed.'
+}
 
 const runTask = <A>(run: () => Promise<A>, onSuccess: (value: A) => AppMessage) =>
   Effect.tryPromise({ try: run, catch: (cause) => AppMessage.FailedAction({ message: errMsg(cause) }) }).pipe(

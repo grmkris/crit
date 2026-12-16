@@ -54,7 +54,13 @@ const renderRailBody = (h: Html.H<AppMessage>, model: AppModel, showClose: boole
           ),
         ),
       ),
-    h.div.class('mt-3 pt-3 border-t border-border/60').children(
+    h.div.class('mt-3 pt-3 border-t border-border/60 flex flex-col gap-1.5').children(
+      Button(h, {
+        variant: 'ghost',
+        size: 'sm',
+        class: 'w-full justify-start text-muted-foreground hover:text-foreground',
+        onPress: AppMessage.ToggledTheme(),
+      }).children(model.theme === 'dark' ? '☀ Light mode' : '☾ Dark mode'),
       Button(h, {
         variant: 'outline',
         size: 'sm',

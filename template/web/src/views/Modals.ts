@@ -289,6 +289,16 @@ export const renderMcpModal = (h: Html.H<AppMessage>, model: AppModel) => {
           onPress: AppMessage.SelectedMcpTab({ tab: 'passkeys' }),
         }).children(`Passkeys (${model.passkeys.length})`),
       ),
+      model.error !== null &&
+        model.error.trim() !== '' &&
+        h.div
+          .class(
+            'flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive',
+          )
+          .children(
+            h.span.children(model.error),
+            Button(h, { variant: 'ghost', size: 'icon-xs', onPress: AppMessage.ClearedFeedback() }).children('✕'),
+          ),
       model.mcpTab === 'oauth'
         ? renderOAuthTab(h, model, origin)
         : model.mcpTab === 'mysi'

@@ -133,6 +133,38 @@ const signInMember = async (url: string, email: string): Promise<Record<string, 
   return { cookie }
 }
 
+const passkeyEnrollment = async (url: string, member: Record<string, string>) => {
+  const headers = {
+    ...member,
+    'content-type': 'application/json',
+    [authCsrf.header]: authCsrf.value,
+    origin: url,
+  }
+  const listRes = await fetch(`${url}/api/auth/passkeyList`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ payload: { limit: 50 } }),
+  })
+  const listBody = await listRes.text()
+  expect(listRes.status, listBody).toBe(200)
+  const beginRes = await fetch(`${url}/api/auth/passkeyEnrollBegin`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      payload: {
+        flowId: randomToken(),
+        commandId: randomToken(),
+        profileId: 'default',
+        name: 'MacBook Touch ID',
+      },
+    }),
+  })
+  const beginBody = await beginRes.text()
+  expect(beginRes.status, beginBody).toBe(200)
+  expect(beginBody).toContain('challenge')
+  expect(beginRes.headers.get('set-cookie')).toContain('request-binding')
+}
+
 const publishing = async (to: Instance) => {
   expect(await status(`${to.url}/api/pages`)).toBe(401)
   expect(await status(`${to.url}/api/pages`, { headers: { authorization: 'Bearer wrong' } })).toBe(401)
@@ -428,6 +460,7 @@ test(
     const to: Instance = { url: url.replace(/\/+$/u, ''), token: publishToken }
     yield* Effect.promise(async () => {
       const member = await signInMember(to.url, 'Mira@Example.com')
+      await passkeyEnrollment(to.url, member)
       await publishing(to)
       const link = await sharing(to)
       await addresses(to, member, link)

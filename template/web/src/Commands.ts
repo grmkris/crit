@@ -346,6 +346,24 @@ export const NotifyFrameCmd = Command.make(
     }),
 )
 
+/** Persists and applies the selected light or dark board theme to `<html data-theme>`. */
+export const ApplyThemeCmd = Command.make(
+  'ApplyThemeCmd',
+  { args: { theme: Schema.Literals(['light', 'dark']) } },
+  ({ theme }) =>
+    Effect.sync(() => {
+      if (typeof document !== 'undefined') document.documentElement.dataset.theme = theme
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem('crit-theme', theme)
+        } catch {
+          // Ignore private-mode storage restrictions.
+        }
+      }
+      return AppMessage.ClearedFeedback()
+    }),
+)
+
 /** Uploads a Scrawl screenshot and attaches it to the open comment composer (used when drawing silently on touch). */
 export const UploadCommentAttachmentCmd = Command.make(
   'UploadCommentAttachmentCmd',

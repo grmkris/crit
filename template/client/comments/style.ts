@@ -1,10 +1,19 @@
 export const css = `
   .cm-host { position: relative; }
+  :is(li, p, h1, h2, h3, h4, h5, h6, blockquote).cm-host { padding-right: 34px; border-radius: 4px; transition: background-color .1s; }
+  :is(li, p, h1, h2, h3, h4, h5, h6, blockquote).cm-host:hover {
+    background: color-mix(in srgb, var(--accent, #2f6bff) 10%, transparent);
+    box-shadow: -6px 0 0 0 color-mix(in srgb, var(--accent, #2f6bff) 10%, transparent), 4px 0 0 0 color-mix(in srgb, var(--accent, #2f6bff) 10%, transparent);
+  }
   .cm-btn { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 999px; border: 1px solid var(--line, #ddd);
     background: var(--card, #fff); color: var(--ink, #111); font: 13px/26px system-ui, sans-serif; text-align: center; cursor: pointer; padding: 0;
     opacity: 0; transition: opacity .12s; z-index: 5; }
-  .cm-host:hover > .cm-btn, .cm-btn.cm-has, .cm-btn:focus-visible { opacity: 1; }
+  :is(li, p, blockquote).cm-host > .cm-btn { top: 0.75em; right: 2px; width: 24px; height: 24px; font-size: 12px; line-height: 22px; transform: translateY(-50%); }
+  :is(h1, h2, h3, h4, h5, h6).cm-host > .cm-btn { top: 50%; right: 2px; width: 26px; height: 26px; font-size: 12px; line-height: 24px; transform: translateY(-50%); }
+  .cm-host:hover > .cm-btn, tr:has(> td.cm-host):hover > td.cm-host > .cm-btn, .cm-btn.cm-has, .cm-btn:focus-visible { opacity: 1; }
+  tr:has(> td.cm-host):hover > td { background: color-mix(in srgb, var(--accent, #2f6bff) 8%, transparent); }
   .cm-btn.cm-has { background: var(--mark, #f5b700); color: #1d1b16; border-color: transparent; font-weight: 700; }
+  td.cm-host { padding-right: 36px; }
   td.cm-host > .cm-btn { top: 50%; transform: translateY(-50%); }
   .cm-diagram.cm-host > .cm-btn { right: auto; left: 6px; } /* Pele's zoom controls sit top-right */
   @media (hover: none) { .cm-btn { opacity: .55; } }
