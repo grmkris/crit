@@ -3,12 +3,7 @@ import { Effect } from 'effect'
 import { Story } from 'effect/ui/testing'
 import { App } from '../web/src/App.ts'
 import { AppMessage, handoffPromptOf, relativeTime } from '../web/src/AppModel.ts'
-import {
-  LoadOAuthGrantsCmd,
-  LoadPasskeysCmd,
-  RequestEmailCodeCmd,
-  VerifyEmailCodeCmd,
-} from '../web/src/AuthCommands.ts'
+import { LoadOAuthGrantsCmd, RequestEmailCodeCmd, VerifyEmailCodeCmd } from '../web/src/AuthCommands.ts'
 import {
   AddCommentCmd,
   ControlReviewModeCmd,
@@ -96,10 +91,9 @@ describe('@effect/ui crit coordination board', () => {
 
       story
         .send(AppMessage.OpenedMcp())
-        .expectExact(LoadTokens.make({}), LoadOAuthGrantsCmd.make({}), LoadPasskeysCmd.make({}))
+        .expectExact(LoadTokens.make({}), LoadOAuthGrantsCmd.make({}))
         .resolve(LoadTokens, AppMessage.LoadedTokens({ tokens: [] }))
         .resolve(LoadOAuthGrantsCmd, AppMessage.LoadedGrants({ grants: [] }))
-        .resolve(LoadPasskeysCmd, AppMessage.LoadedPasskeys({ passkeys: [] }))
       expect(story.model.mcpOpen).toBe(true)
 
       story.send(AppMessage.PressedShortcut({ key: 'Escape' }))

@@ -161,7 +161,7 @@ export const loadGrantPolicy = Effect.fn('crit.oauth.loadPolicy')(function* (db:
   if (row === null) return undefined
   const scopes = Schema.decodeUnknownOption(ScopeArrayJson)(row.scopes_json)
   return {
-    scopes: Option.isSome(scopes) ? scopes.value : (['crit:read'] as const),
+    scopes: Option.isSome(scopes) ? scopes.value : ([] as const),
     agentName: row.agent_name,
     clientName: row.client_name,
   }

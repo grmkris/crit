@@ -9,12 +9,11 @@ import { uploadCommentAttachment } from './CommentAttachments.ts'
 import { nameOf } from './Comments.ts'
 import { type Env, hasTeam } from './Env.ts'
 import { feedFilterFromUrl, publishBoardPost, readFeed, readPageDetail } from './Feed.ts'
-import { bodyOf, json, refuse } from './Http.ts'
+import { bodyOf, fromHere, json, refuse } from './Http.ts'
 import { BoardPostRequest, CreateAgentTokenRequest, LinkRequest, PasswordRequest, VisibilityRequest } from './Model.ts'
 import { revokeOAuthGrant } from './OAuth.ts'
 import { listOAuthGrants } from './OAuthStore.ts'
 import { removePage } from './Store.ts'
-import { fromHere } from './Team.ts'
 import { nowIso } from './Time.ts'
 
 const decodePost = Schema.decodeUnknownOption(BoardPostRequest)

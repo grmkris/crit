@@ -26,11 +26,23 @@ export const mustDecode =
       onSome: (value) => Effect.succeed(value),
     })
 
-/** Sent with everything: no sniffing, no referrer (a share link's token is in the address), never indexed. */
+/** Sent with everything: no sniffing, no referrer (a share link's token is in the address), never indexed, never framed. */
 export const guardHeaders: Readonly<Record<string, string>> = {
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
   'x-robots-tag': 'noindex, nofollow',
+  'x-frame-options': 'DENY',
+  'content-security-policy': "frame-ancestors 'none'",
+}
+
+/** Rejects cross-site browser requests where Origin or Sec-Fetch-Site does not match this origin. */
+export const fromHere = (request: Request, url: URL) => {
+  const origin = request.headers.get('origin')
+  const site = request.headers.get('sec-fetch-site')
+  const sameOriginHeader = origin === url.origin || (origin === 'null' && site === 'same-origin')
+  const foreign =
+    (origin !== null && !sameOriginHeader) || (site !== null && site !== 'same-origin') || (origin ?? site) === null
+  return foreign ? refuse(403, 'cross_site') : Effect.void
 }
 
 export const json = (value: unknown, status = 200): Response =>

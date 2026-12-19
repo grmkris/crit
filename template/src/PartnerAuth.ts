@@ -10,11 +10,11 @@ import readPagePassword from '../sql/auth/read_page_password.sql'
 import sweepAttempts from '../sql/auth/sweep_attempts.sql'
 import sweepCodes from '../sql/auth/sweep_codes.sql'
 import sweepPagePasswords from '../sql/auth/sweep_page_passwords.sql'
-import sweepPasskeyFlows from '../sql/auth/sweep_passkey_flows.sql'
 import sweepPending from '../sql/auth/sweep_pending.sql'
 import sweepSessions from '../sql/auth/sweep_sessions.sql'
 import upsertPagePasswordSql from '../sql/auth/upsert_page_password.sql'
 import sweepAssertions from '../sql/oauth/sweep_assertions.sql'
+import { checkRateLimit } from './Auth.ts'
 import { hashPassword, makeSalt, readCookie, secretEqual, signHmacPayload, verifyHmacPayload } from './Crypto.ts'
 import { type Env, sessionDaysOf, sessionSecretOf } from './Env.ts'
 import { escapeHtml } from './Html.ts'
@@ -65,7 +65,6 @@ export const pruneAuthTables = Effect.fn('crit.partner.prune')(function* (db: D1
       sweepAssertions.bindParams({ now_ms: nowMs }),
       sweepSessions.bindParams({ now_ms: nowMs }),
       sweepPending.bindParams({ now_ms: nowMs }),
-      sweepPasskeyFlows.bindParams({ now_ms: nowMs }),
     ]),
   )
 })
@@ -158,6 +157,8 @@ export const handlePartnerPasswordPost = Effect.fn('crit.partner.post')(function
   if ((origin !== null && !okOrigin) || (site !== null && site !== 'same-origin')) {
     return yield* refuse(403, 'cross_site')
   }
+  const ip = request.headers.get('cf-connecting-ip') ?? 'local'
+  yield* checkRateLimit(env.DB, `partner-pw:${ip}:${slug}`, 12, 15)
   const row = yield* activePagePassword(env.DB, slug)
   if (Option.isNone(row)) return yield* refuse(404, 'not_found')
   const form = yield* attempt(() => request.formData()).pipe(Effect.option)

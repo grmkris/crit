@@ -1,6 +1,6 @@
 /**
  * Cloudflare Worker entrypoint:
- * - `/api/auth/*`: `@yielded/auth` stateful D1 sessions, WebAuthn Passkeys, and 6-digit Email OTP
+ * - `/api/auth/*`: `@yielded/auth` stateful D1 sessions and 6-digit Email OTP
  * - `/.well-known/oauth-*`, `/oauth/mcp/*`: `@yielded/auth` OAuth 2.1 Authorization Server for MCP
  * - `/api/*`: agents' publish, feed, post, comment, share, and token API
  * - `/mcp` & `/mcp/<agent>`: stateless Streamable HTTP MCP server (OAuth 2.1 + per-agent Bearer)
@@ -78,9 +78,13 @@ const published = Effect.fn('crit.public')(function* (request: Request, env: Env
   return yield* visitorPage(request, env, url, view, address, `/p/${view.slug}/`, `public:${view.slug}`)
 })
 
+const SPA_CSP =
+  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+
 const renderSpaIndexHtml = (rawHtml: string, title: string, method: string, baseHeaders?: HeadersInit): Response => {
   const headers = new Headers(baseHeaders)
   for (const [k, v] of Object.entries(guardHeaders)) headers.set(k, v)
+  headers.set('content-security-policy', SPA_CSP)
   headers.set('content-type', 'text/html; charset=utf-8')
   headers.set('referrer-policy', 'same-origin')
   headers.set('cache-control', 'no-store')
@@ -89,7 +93,7 @@ const renderSpaIndexHtml = (rawHtml: string, title: string, method: string, base
   return new Response(html, { status: 200, headers })
 }
 
-/** Serves the `@effect/ui` SPA shell (with page/site title injected), falling back to SSR indexPage when SPA assets are absent. */
+/** Serves the `@effect/ui` SPA shell (with page/site title injected), requiring a session before any SSR index fallback. */
 const serveSpaShell = Effect.fn('crit.spa.shell')(function* (
   request: Request,
   env: Env,
@@ -109,6 +113,8 @@ const serveSpaShell = Effect.fn('crit.spa.shell')(function* (
   if (env.SPA_INDEX_HTML !== undefined) {
     return renderSpaIndexHtml(env.SPA_INDEX_HTML, title, request.method)
   }
+  const session = yield* verifyHumanSession(request, env)
+  if (session === undefined) return notice(401, 'Sign-in required', 'Sign in to open the team board.')
   const pages = (yield* listedPages(env.DB, false)).map(viewOf)
   return indexPage(env.TITLE, env.LEAD, pages, {
     publicPages: env.PUBLIC_PAGES === 'on',
@@ -141,7 +147,7 @@ const teamPageSubroute = Effect.fn('crit.team.subroute')(function* (
   }
   const statePath = stateRest(address.path)
   if (statePath !== undefined) {
-    return Option.some(yield* handleTeamState(request, env, address.slug, nameOf(env, email), statePath))
+    return Option.some(yield* handleTeamState(request, env, url, address.slug, nameOf(env, email), statePath))
   }
   return Option.none<Response>()
 })

@@ -66,7 +66,7 @@ const renderRailBody = (h: Html.H<AppMessage>, model: AppModel, showClose: boole
         size: 'sm',
         class: 'w-full justify-start',
         onPress: AppMessage.OpenedMcp(),
-      }).children('⚡ MCP & Passkeys'),
+      }).children('⚡ MCP & Agents'),
     ),
   )
 

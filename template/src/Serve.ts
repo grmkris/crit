@@ -25,8 +25,9 @@ const streamToText = async (body: ReadableStream | Uint8Array): Promise<string> 
   return await new Response(body).text()
 }
 
-const fileHeaders = (entry: ManifestEntry): Record<string, string> => ({
+const fileHeaders = (entry: ManifestEntry, allowSelfFrame: boolean): Record<string, string> => ({
   ...guardHeaders,
+  ...(allowSelfFrame ? { 'x-frame-options': 'SAMEORIGIN', 'content-security-policy': "frame-ancestors 'self'" } : {}),
   'content-type': entry.contentType,
   etag: isHtmlEntry(entry) ? `"${entry.sha256}-cm"` : etagOf(entry),
   'accept-ranges': 'bytes',
@@ -48,8 +49,13 @@ const serveInjectedHtml = Effect.fn('crit.serve.html')(function* (
   return new Response(request.method === 'HEAD' ? null : bytes, { status: 200, headers })
 })
 
-const fileOf = Effect.fn('crit.serve.file')(function* (request: Request, env: Env, entry: ManifestEntry) {
-  const headers = fileHeaders(entry)
+const fileOf = Effect.fn('crit.serve.file')(function* (
+  request: Request,
+  env: Env,
+  entry: ManifestEntry,
+  allowSelfFrame: boolean,
+) {
+  const headers = fileHeaders(entry, allowSelfFrame)
   const inject = isHtmlEntry(entry) && request.headers.get('range') === null
   const checkEntry = inject ? { ...entry, sha256: `${entry.sha256}-cm` } : entry
   const answer = answerFor(request.headers, checkEntry)
@@ -89,5 +95,5 @@ export const servePage = Effect.fn('crit.serve.page')(function* (
   const found = resolve(manifest.value, address.path)
   if (found.kind === 'slash') return redirect(base + found.path + search)
   if (found.kind === 'missing') return notFound()
-  return yield* fileOf(request, env, found.entry)
+  return yield* fileOf(request, env, found.entry, base.startsWith('/_crit/raw/'))
 })

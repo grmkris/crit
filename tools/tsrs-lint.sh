@@ -1,3 +1,3 @@
 #!/bin/sh
 set -eu
-exec node_modules/.bin/tsrs-lint "$@" --runExternalCode
+exec "$(dirname "$0")/../node_modules/.bin/tsrs-lint" "$@" --runExternalCode

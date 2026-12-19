@@ -3,10 +3,11 @@
  * - One D1 database (`<name>-db`, retained on teardown)
  * - Optional R2 bucket (`<name>-blobs`, retained on teardown unless `storage: 'd1'`)
  * - Cloudflare Email Sending binding (`SEND_EMAIL`) when `access.kind === 'yielded'`
- * - `@yielded/auth` stateful D1 sessions (WebAuthn Passkeys + 6-digit Email OTP) & OAuth 2.1 MCP server
+ * - `@yielded/auth` stateful D1 sessions (6-digit Email OTP) & OAuth 2.1 MCP server
  * - One Worker (`src/Worker.ts`) bundled via `reylo-source.ts` with Vite static `@effect/ui` SPA assets (`web/dist`)
  */
 import * as Cloudflare from '@alchemy.run/cloudflare'
+import { AlchemyContext } from 'alchemy/AlchemyContext'
 import { retain } from 'alchemy/RemovalPolicy'
 import { Config, Effect, Option } from 'effect'
 import { existsSync, readFileSync } from 'node:fs'
@@ -20,6 +21,24 @@ const fromHere = (relative: string): string =>
   path.relative(process.cwd(), fileURLToPath(new URL(relative, import.meta.url)))
 
 const compatibility = { date: '2026-12-03' }
+
+const compatibilityFor = (isDev: boolean) =>
+  isDev ? compatibility : { ...compatibility, flags: ['global_fetch_strictly_public'] }
+
+const assetsConfigFor = (skipAssets: boolean) =>
+  skipAssets
+    ? {}
+    : {
+        assets: {
+          directory: fromHere('./web/dist'),
+          runWorkerFirst: ['/*', '!/_crit/assets/*'],
+        },
+      }
+
+const domainConfigFor = (domain: SiteConfig['domain']) =>
+  domain === undefined
+    ? { workersDev: true }
+    : { workersDev: false, domain: { name: domain.host, zoneName: domain.zone } }
 
 const readSpaIndexHtml = (skipAssets: boolean): string | undefined => {
   if (skipAssets) return undefined
@@ -65,17 +84,9 @@ export const resources = (site: SiteConfig, dev: DevOptions = {}) =>
       site.storage === 'd1'
         ? undefined
         : yield* Cloudflare.R2.Bucket('Blobs', { name: `${site.name}-blobs` }).pipe(retain())
+    const { dev: isDev } = yield* AlchemyContext
     const authEnv = yield* authEnvFor(site, team)
-    const spaIndexHtml = readSpaIndexHtml(dev.skipAssets === true)
-    const assetsConfig =
-      dev.skipAssets === true
-        ? {}
-        : {
-            assets: {
-              directory: fromHere('./web/dist'),
-              runWorkerFirst: ['/*', '!/_crit/assets/*'],
-            },
-          }
+    const spaIndexHtml = isDev ? readSpaIndexHtml(dev.skipAssets === true) : undefined
     const worker = yield* Cloudflare.Worker('Site', {
       name: site.name,
       source: {
@@ -83,8 +94,8 @@ export const resources = (site: SiteConfig, dev: DevOptions = {}) =>
         devMode: 'bundle' as const,
         options: { main: fromHere('./src/Worker.ts') },
       },
-      compatibility,
-      ...assetsConfig,
+      compatibility: compatibilityFor(isDev),
+      ...assetsConfigFor(dev.skipAssets === true),
       env: {
         DB: database,
         ...(blobs === undefined ? {} : { BLOBS: blobs }),
@@ -103,9 +114,7 @@ export const resources = (site: SiteConfig, dev: DevOptions = {}) =>
       // The clean-up: expired pages, old versions and files nothing uses (src/Sweep.ts).
       crons: ['17 * * * *'],
       observability: { enabled: true, logs: { enabled: true, invocationLogs: false } },
-      ...(site.domain === undefined
-        ? { workersDev: true }
-        : { workersDev: false, domain: { name: site.domain.host, zoneName: site.domain.zone } }),
+      ...domainConfigFor(site.domain),
     })
     return { url: worker.url.as<string>() }
   })

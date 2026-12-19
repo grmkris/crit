@@ -13,18 +13,9 @@
 import { Effect, Option, Schema } from 'effect'
 import { changeVisibility, clearPartnerPassword, makeLink, revoke, setPartnerPassword } from './Api.ts'
 import type { Env } from './Env.ts'
-import { attempt, guardHeaders, refuse } from './Http.ts'
+import { attempt, fromHere, guardHeaders, refuse } from './Http.ts'
 import { Visibility } from './Model.ts'
 import { linkPage } from './Shell.ts'
-
-export const fromHere = (request: Request, url: URL) => {
-  const origin = request.headers.get('origin')
-  const site = request.headers.get('sec-fetch-site')
-  const sameOriginHeader = origin === url.origin || (origin === 'null' && site === 'same-origin')
-  const foreign =
-    (origin !== null && !sameOriginHeader) || (site !== null && site !== 'same-origin') || (origin ?? site) === null
-  return foreign ? refuse(403, 'cross_site') : Effect.void
-}
 
 const backToIndex = (): Response =>
   new Response(null, { status: 303, headers: { ...guardHeaders, location: '/', 'cache-control': 'no-store' } })

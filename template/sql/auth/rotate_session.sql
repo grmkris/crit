@@ -5,4 +5,11 @@ WHERE session_id = :session_id
   AND digest = :current_digest
   AND security_revision = :expected_revision
   AND expires_at > :now_ms
+  AND absolute_expires_at > :now_ms
+  AND absolute_expires_at >= :next_expires_at
+  AND EXISTS (
+    SELECT 1
+    FROM auth_accounts
+    WHERE id = :subject_id AND enabled = 1 AND security_revision = :expected_revision
+  )
 RETURNING session_id

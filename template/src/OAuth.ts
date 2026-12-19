@@ -12,7 +12,7 @@ import * as HttpServerRequest from 'effect/http/HttpServerRequest'
 import { verifyHumanSession } from './Auth.ts'
 import { CONSENT_CSS, CONSENT_CSS_PATH, renderConsentPage } from './ConsentPage.ts'
 import { deriveKeyBase64Url } from './Crypto.ts'
-import { type Env, sessionSecretOf } from './Env.ts'
+import { type Env, sessionSecretOf, teamEmailsOf } from './Env.ts'
 import { attempt, bodyOf, guardHeaders, json, notFound, refuse, text, Unavailable } from './Http.ts'
 import { type McpScope, McpScopeSchema } from './Model.ts'
 import {
@@ -54,14 +54,28 @@ export interface VerifiedOAuthPrincipal {
 const isLoopback = (hostname: string): boolean =>
   hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1' || hostname === '[::1]'
 
+const FORBIDDEN_REDIRECT_SCHEMES = new Set(['http:', 'https:', 'javascript:', 'data:', 'vbscript:', 'file:', 'blob:'])
+
+const isAllowedTeamMember = (env: Env, email: string): boolean => teamEmailsOf(env).includes(email.trim().toLowerCase())
+
+const hasControlChar = (value: string): boolean => {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
+
 const isValidRedirectUri = (raw: string): boolean => {
+  if (raw === '' || raw.length > 2048 || hasControlChar(raw)) return false
   const parsed = Option.liftThrowable((s: string) => new URL(s))(raw)
   if (Option.isNone(parsed)) return false
   const u = parsed.value
-  if (u.hash !== '') return false
-  if (u.protocol === 'https:') return true
-  if (u.protocol === 'http:' && isLoopback(u.hostname)) return true
-  return /^[a-z][a-z0-9+.-]*:$/iu.test(u.protocol) && u.protocol !== 'javascript:' && u.protocol !== 'data:'
+  if (u.hash !== '' || u.username !== '' || u.password !== '') return false
+  const proto = u.protocol.toLowerCase()
+  if (proto === 'https:') return u.hostname !== ''
+  if (proto === 'http:') return isLoopback(u.hostname)
+  return /^[a-z][a-z0-9+.-]*:$/u.test(proto) && !FORBIDDEN_REDIRECT_SCHEMES.has(proto)
 }
 
 const canonicalResource = (origin: string, asked: string | null): string => {
@@ -113,13 +127,14 @@ const buildOAuthLayer = (env: Env, origin: string) =>
     const authorization = Layer.succeed(
       McpOAuth.Authorization,
       McpOAuth.Authorization.of({
-        authorize: ({ scopes }) =>
+        authorize: ({ subjectId, scopes }) =>
           Effect.gen(function* () {
-            if (activeGrantId === undefined) return { scopes, claims: { agentName: '' } }
+            if (!isAllowedTeamMember(env, subjectId)) return { scopes: [] }
+            if (activeGrantId === undefined) return { scopes: [] }
             const policy = yield* loadGrantPolicy(env.DB, activeGrantId).pipe(
               Effect.mapError(() => new OAuthServer.Unavailable()),
             )
-            if (policy === undefined) return { scopes, claims: { agentName: '' } }
+            if (policy === undefined) return { scopes: [] }
             const allowedSet = new Set<string>(policy.scopes)
             const narrowed = scopes.filter((s) => allowedSet.has(s))
             return { scopes: narrowed, claims: { agentName: policy.agentName } }
@@ -173,9 +188,15 @@ const withOAuthServer = <A, E>(
 const normalizeScopeParam = (params: URLSearchParams): void => {
   if (params.getAll('scope').length > 1) return
   const raw = (params.get('scope') ?? '').trim()
+  if (raw === '') {
+    params.set('scope', ALL_SCOPE_STRINGS.join(' '))
+    return
+  }
+  const tokens = raw.split(/\s+/u)
   const known = new Set<string>(ALL_SCOPE_STRINGS)
-  const kept = raw.split(/\s+/u).filter((token) => known.has(token))
-  params.set('scope', kept.length > 0 ? kept.join(' ') : ALL_SCOPE_STRINGS.join(' '))
+  if (tokens.every((token) => known.has(token))) {
+    params.set('scope', tokens.join(' '))
+  }
 }
 
 const normalizeAuthorizeGet = (origin: string, request: Request): Request => {
@@ -361,7 +382,8 @@ export const verifyOAuthBearer = Effect.fn('crit.oauth.verifyBearer')(function* 
   const origin = new URL(request.url).origin
   return yield* withOAuthServer(env, origin, (server) =>
     server.verify(Redacted.make(token)).pipe(
-      Effect.map((access): VerifiedOAuthPrincipal => {
+      Effect.map((access): VerifiedOAuthPrincipal | undefined => {
+        if (!isAllowedTeamMember(env, access.subjectId)) return undefined
         const scopes = new Set<McpScope>()
         for (const s of access.scopes) {
           const parsed = Schema.decodeUnknownOption(McpScopeSchema)(s)

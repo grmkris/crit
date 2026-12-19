@@ -10,7 +10,7 @@
  * publish says `allowSecrets`, which the version then records.
  */
 import { Effect, Option, Schema } from 'effect'
-import type { AgentPrincipal } from './AgentAuth.ts'
+import { type AgentPrincipal, requireScope } from './AgentAuth.ts'
 import { readBlobText, writeBlob } from './Blobs.ts'
 import { mergeRefs, previewFromManifest } from './Board.ts'
 import type { Env } from './Env.ts'
@@ -149,6 +149,7 @@ export const commitVersion = Effect.fn('crit.publish.version')(function* (
   principal?: AgentPrincipal,
 ) {
   yield* checked(input.page, input.manifest)
+  if (input.visibility === 'public' && principal !== undefined) yield* requireScope(principal, 'share')
   if (input.visibility === 'public' && env.PUBLIC_PAGES !== 'on') return yield* refuse(422, 'public_pages_off')
   const replay = yield* replayOf(env, input.page, key)
   if (Option.isSome(replay)) return replay.value

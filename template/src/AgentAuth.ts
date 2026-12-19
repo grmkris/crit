@@ -10,8 +10,8 @@ import readAgentTokenByHash from '../sql/auth/read_agent_token_by_hash.sql'
 import revokeAgentTokenSql from '../sql/auth/revoke_agent_token.sql'
 import touchAgentToken from '../sql/auth/touch_agent_token.sql'
 import { nameOf } from './Comments.ts'
-import { randomId, randomToken, tokenHash } from './Crypto.ts'
-import type { Env } from './Env.ts'
+import { randomId, randomToken, secretEqual, tokenHash } from './Crypto.ts'
+import { type Env, hasTeam, teamEmailsOf } from './Env.ts'
 import { attempt, refuse } from './Http.ts'
 import { AgentScope, type AgentTokenView, type McpScope } from './Model.ts'
 import { verifyOAuthBearer } from './OAuth.ts'
@@ -82,7 +82,7 @@ const authorizeOAuthAgent = Effect.fn('crit.agentAuth.oauth')(function* (
     kind: 'agent',
     tokenId: oauth.grantId,
     agentSlug: routeAgentSlug,
-    agentName: routeAgentSlug ?? oauth.agentName,
+    agentName: oauth.agentName,
     ownerEmail: oauth.email,
     ownerName: nameOf(env, oauth.email),
     scopes: mapOAuthScopes(oauth.scopes),
@@ -102,7 +102,7 @@ export const authorizeAgent = Effect.fn('crit.agentAuth.authorize')(function* (
   const master = env.PUBLISH_TOKEN ?? ''
   if (master !== '') {
     const masterHash = yield* attempt(() => tokenHash(master))
-    if (givenHash === masterHash) {
+    if (yield* attempt(() => secretEqual(givenHash, masterHash))) {
       const principal: AgentPrincipal = {
         kind: 'master',
         tokenId: null,
@@ -117,6 +117,10 @@ export const authorizeAgent = Effect.fn('crit.agentAuth.authorize')(function* (
   }
   const row = yield* tokenByHash(env.DB, givenHash)
   if (Option.isSome(row)) {
+    const ownerEmail = row.value.owner_email.trim().toLowerCase()
+    if (ownerEmail !== '' && hasTeam(env) && !teamEmailsOf(env).includes(ownerEmail)) {
+      return yield* refuse(401, 'unauthorized')
+    }
     if (routeAgentSlug !== undefined && row.value.agent_slug !== routeAgentSlug) {
       return yield* refuse(403, 'agent_mismatch', `Token belongs to /mcp/${row.value.agent_slug}`)
     }

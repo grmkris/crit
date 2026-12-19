@@ -487,7 +487,7 @@ export const renderViewerShell = (h: Html.H<AppMessage>, slug: string, model: Ap
         .attr('name', 'crit-viewer-frame')
         .attr('src', `/_crit/raw/${encodeURIComponent(slug)}/`)
         .attr('title', title)
-        .attr('allow', 'clipboard-write; clipboard-read')
+        .attr('sandbox', 'allow-scripts allow-same-origin allow-forms allow-downloads allow-popups')
         .class('h-full w-full flex-1 border-0 bg-background'),
       renderCommentsDrawer(h, slug, model),
     ),

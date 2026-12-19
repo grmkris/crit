@@ -10,7 +10,7 @@ import upsertPageState from '../sql/pages/upsert_page_state.sql'
 import { type AgentPrincipal, requireScope } from './AgentAuth.ts'
 import { formatActor } from './Board.ts'
 import type { Env } from './Env.ts'
-import { attempt, bodyOf, guardHeaders, json, refuse } from './Http.ts'
+import { attempt, bodyOf, fromHere, guardHeaders, json, refuse } from './Http.ts'
 import { pageOf } from './Store.ts'
 import { nowIso } from './Time.ts'
 
@@ -128,6 +128,7 @@ const markdownResponse = (body: string): Response =>
 export const handleTeamState = Effect.fn('crit.state.team')(function* (
   request: Request,
   env: Env,
+  url: URL,
   slug: string,
   actorName: string,
   rest: string,
@@ -139,6 +140,7 @@ export const handleTeamState = Effect.fn('crit.state.team')(function* (
   }
   if (rest !== '' && Schema.is(StateKey)(rest)) {
     if (method === 'PUT') {
+      yield* fromHere(request, url)
       const input = yield* bodyOf(request, decodePut, 'invalid_state_body')
       const saved = yield* putStateEntry(env.DB, {
         slug,
@@ -150,6 +152,7 @@ export const handleTeamState = Effect.fn('crit.state.team')(function* (
       return json(saved, 200)
     }
     if (method === 'DELETE') {
+      yield* fromHere(request, url)
       yield* deleteStateEntry(env.DB, slug, rest)
       return new Response(null, { status: 204, headers: guardHeaders })
     }

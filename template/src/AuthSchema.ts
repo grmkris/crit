@@ -1,8 +1,8 @@
 /**
  * `@yielded/auth` server contract and policy definitions for crit:
- * stateful D1 sessions + WebAuthn Passkeys (sign-in, enrollment, listing, renaming, removal).
+ * stateful D1 sessions paired with 6-digit Email OTP verification.
  */
-import { Auth, Passkey, Sessions } from '@yielded/auth'
+import { Auth, Sessions } from '@yielded/auth'
 import { AccountClaims, AuthApi, authCsrf } from './AuthContract.ts'
 
 export { AccountClaims, authCsrf }
@@ -16,17 +16,6 @@ export const sessionConfig = Sessions.stateful({ idleTimeout: '30 days', maxAge:
 
 export const AppAuth = Auth.make(AuthApi, {
   sessions: sessionConfig,
-  strategies: {
-    passkey: Passkey.make({}),
-    passkeyMgmt: Passkey.makeManagement({
-      management: {
-        maximumCredentials: 10,
-        maximumEvidenceAgeMillis: 300_000,
-        requireImmediateInvalidation: false,
-      },
-    }),
-  },
-  defaultStrategy: 'passkey',
 })
 
 export const sessionCookieName = (secure: boolean): string => (secure ? '__Host-crit-session' : 'crit-session')

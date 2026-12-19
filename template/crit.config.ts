@@ -17,7 +17,7 @@ export interface SiteConfig {
   readonly domain: { readonly zone: string; readonly host: string } | undefined
   /**
    * Who opens the team side (the board and every private page, at `/` and `/<slug>/`):
-   * - `yielded`: `@yielded/auth` stateful D1 sessions + WebAuthn Passkeys + 6-digit email sign-in codes via Cloudflare
+   * - `yielded`: `@yielded/auth` stateful D1 sessions + 6-digit email sign-in codes via Cloudflare
    *   Email Sending (zero Cloudflare Access / Zero Trust setup). `emails` merges with `CRIT_TEAM` from `publishEnv`.
    * - `none`: there is no team side. Pages open only as public pages or by share links.
    */

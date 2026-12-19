@@ -1,17 +1,11 @@
-/** `@effect/ui` Commands for `@yielded/auth` Passkeys, 6-digit Email OTP, Logout, and OAuth 2.1 MCP grants. */
+/** `@effect/ui` Commands for `@yielded/auth` 6-digit Email OTP, Logout, and OAuth 2.1 MCP grants. */
 import { Command } from 'effect/ui'
 import { Effect, Schema } from 'effect'
 import { ApiClient } from './ApiClient.ts'
 import { AppMessage } from './AppModel.ts'
-import { enrollPasskey, listPasskeys, removePasskey, signInWithPasskey } from './PasskeyClient.ts'
 
 const friendlyAuthTags: Record<string, string> = {
-  PasskeyActionRequired: 'Fresh sign-in required to manage passkeys. Please sign out and sign back in, then retry.',
-  PasskeyRejected: 'Passkey request was cancelled or rejected.',
-  PasskeyUnavailable: 'Passkeys are unavailable on this browser or device.',
   AuthenticationRequired: 'Your session expired. Please sign in again.',
-  NotAllowedError: 'Passkey prompt was cancelled or timed out.',
-  InvalidStateError: 'This device already has a passkey enrolled for this account.',
 }
 
 const tagOf = (value: unknown): string | undefined => {
@@ -37,7 +31,7 @@ const errMsg = (cause: unknown): string => {
   }
   if (tag !== undefined) return tag
   const fallback = String(cause).trim()
-  return fallback !== '' && fallback !== '[object Object]' ? fallback : 'Passkey or auth request failed.'
+  return fallback !== '' && fallback !== '[object Object]' ? fallback : 'Authentication request failed.'
 }
 
 const runTask = <A>(run: () => Promise<A>, onSuccess: (value: A) => AppMessage) =>
@@ -79,45 +73,11 @@ export const VerifyEmailCodeCmd = Command.make(
     ),
 )
 
-export const SignInPasskeyCmd = Command.make('SignInPasskeyCmd', { args: {} }, () =>
-  runTask(
-    async () => {
-      await signInWithPasskey()
-      redirectAfterLogin()
-    },
-    () => AppMessage.SignedIn(),
-  ),
-)
-
 export const LogoutCmd = Command.make('LogoutCmd', { args: {} }, () =>
   runTask(
     () => ApiClient.logout(),
     () => AppMessage.LoggedOut(),
   ),
-)
-
-export const LoadPasskeysCmd = Command.make('LoadPasskeysCmd', { args: {} }, () =>
-  runTask(
-    () => listPasskeys(),
-    (passkeys) => AppMessage.LoadedPasskeys({ passkeys }),
-  ),
-)
-
-export const EnrollPasskeyCmd = Command.make('EnrollPasskeyCmd', { args: { name: Schema.String } }, ({ name }) =>
-  runTask(
-    () => enrollPasskey(name),
-    () => AppMessage.EnrolledPasskey(),
-  ),
-)
-
-export const RemovePasskeyCmd = Command.make(
-  'RemovePasskeyCmd',
-  { args: { credentialId: Schema.String } },
-  ({ credentialId }) =>
-    runTask(
-      () => removePasskey(credentialId),
-      () => AppMessage.RemovedPasskey({ credentialId }),
-    ),
 )
 
 export const LoadOAuthGrantsCmd = Command.make('LoadOAuthGrantsCmd', { args: {} }, () =>

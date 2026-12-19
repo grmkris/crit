@@ -133,38 +133,6 @@ const signInMember = async (url: string, email: string): Promise<Record<string, 
   return { cookie }
 }
 
-const passkeyEnrollment = async (url: string, member: Record<string, string>) => {
-  const headers = {
-    ...member,
-    'content-type': 'application/json',
-    [authCsrf.header]: authCsrf.value,
-    origin: url,
-  }
-  const listRes = await fetch(`${url}/api/auth/passkeyList`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ payload: { limit: 50 } }),
-  })
-  const listBody = await listRes.text()
-  expect({ status: listRes.status, body: listBody }).toMatchObject({ status: 200 })
-  const beginRes = await fetch(`${url}/api/auth/passkeyEnrollBegin`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      payload: {
-        flowId: randomToken(),
-        commandId: randomToken(),
-        profileId: 'default',
-        name: 'MacBook Touch ID',
-      },
-    }),
-  })
-  const beginBody = await beginRes.text()
-  expect({ status: beginRes.status, body: beginBody }).toMatchObject({ status: 200 })
-  expect(beginBody).toContain('challenge')
-  expect(beginRes.headers.get('set-cookie')).toContain('request-binding')
-}
-
 const publishing = async (to: Instance) => {
   expect(await status(`${to.url}/api/pages`)).toBe(401)
   expect(await status(`${to.url}/api/pages`, { headers: { authorization: 'Bearer wrong' } })).toBe(401)
@@ -240,6 +208,8 @@ const addresses = async (to: Instance, member: Record<string, string>, link: str
   const index = await get(`${to.url}/`, member)
   expect(index.status).toBe(200)
   expect(index.headers.get('cross-origin-resource-policy')).toBe('same-origin')
+  expect(index.headers.get('x-frame-options')).toBe('DENY')
+  expect(index.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
   const listing = await index.text()
   expect(listing).toContain('<title>Native team</title>')
   expect(listing).toContain('id="root"')
@@ -270,7 +240,22 @@ const addresses = async (to: Instance, member: Record<string, string>, link: str
   expect(postShellHtml).toContain('id="root"')
   const rawPage = await get(`${to.url}/_crit/raw/spike/`, member)
   expect(rawPage.status).toBe(200)
+  expect(rawPage.headers.get('x-frame-options')).toBe('SAMEORIGIN')
+  expect(rawPage.headers.get('content-security-policy')).toContain("frame-ancestors 'self'")
   expect(await rawPage.text()).toContain('<h1>Spike</h1>')
+  // PageState team writes require same-origin CSRF
+  const crossSiteState = await fetch(`${to.url}/spike/_crit/state/csrf-test`, {
+    method: 'PUT',
+    headers: { ...member, 'content-type': 'application/json', origin: 'https://evil.example' },
+    body: JSON.stringify({ value: 'blocked' }),
+  })
+  expect(crossSiteState.status).toBe(403)
+  const sameOriginState = await fetch(`${to.url}/spike/_crit/state/csrf-test`, {
+    method: 'PUT',
+    headers: { ...member, 'content-type': 'application/json', origin: to.url },
+    body: JSON.stringify({ value: 'ok' }),
+  })
+  expect(sameOriginState.status).toBe(200)
   const legacyRedirect = await get(`${to.url}/?post=spike&comments=1`, member)
   expect(legacyRedirect.status).toBe(302)
   expect(legacyRedirect.headers.get('location')).toBe('/spike/?comments=1')
@@ -463,7 +448,6 @@ test(
     const to: Instance = { url: url.replace(/\/+$/u, ''), token: publishToken }
     yield* Effect.promise(async () => {
       const member = await signInMember(to.url, 'Mira@Example.com')
-      await passkeyEnrollment(to.url, member)
       await publishing(to)
       const link = await sharing(to)
       await addresses(to, member, link)

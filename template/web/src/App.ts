@@ -18,14 +18,10 @@ import {
 } from './AppHelpers.ts'
 import { AppMessage, AppModel, handoffPromptOf, initialModel } from './AppModel.ts'
 import {
-  EnrollPasskeyCmd,
   LoadOAuthGrantsCmd,
-  LoadPasskeysCmd,
   LogoutCmd,
-  RemovePasskeyCmd,
   RequestEmailCodeCmd,
   RevokeOAuthGrantCmd,
-  SignInPasskeyCmd,
   VerifyEmailCodeCmd,
 } from './AuthCommands.ts'
 import {
@@ -95,7 +91,6 @@ export const App = Html.component({
       $.evolve({ busy: true, error: null }).run(
         VerifyEmailCodeCmd.make({ email: $.model.loginEmail, code: $.model.loginCode }),
       ),
-    ClickedPasskeySignIn: ($) => $.evolve({ busy: true, error: null }).run(SignInPasskeyCmd.make({})),
     SignedIn: ($) => {
       const next: AppModel = {
         ...$.model,
@@ -132,20 +127,6 @@ export const App = Html.component({
       $.model.activeSlug === slug ? $.evolve({ activeComments: [...comments] }) : $,
     LoadedTokens: ($, { tokens }) => $.evolve({ tokens: [...tokens] }),
     LoadedGrants: ($, { grants }) => $.evolve({ grants: [...grants] }),
-    LoadedPasskeys: ($, { passkeys }) => $.evolve({ passkeys: [...passkeys] }),
-    ChangedPasskeyName: ($, { value }) => $.evolve({ newPasskeyName: value }),
-    ClickedEnrollPasskey: ($) =>
-      $.evolve({ busy: true, error: null }).run(EnrollPasskeyCmd.make({ name: $.model.newPasskeyName })),
-    EnrolledPasskey: ($) =>
-      $.evolve({ busy: false, newPasskeyName: '', toast: 'Passkey added.' }).run(LoadPasskeysCmd.make({})),
-    ClickedRemovePasskey: ($, { credentialId }) =>
-      $.evolve({ busy: true, error: null }).run(RemovePasskeyCmd.make({ credentialId })),
-    RemovedPasskey: ($, { credentialId }) =>
-      $.evolve({
-        busy: false,
-        passkeys: $.model.passkeys.filter((pk) => pk.credentialId !== credentialId),
-        toast: 'Passkey removed.',
-      }),
     ClickedRevokeGrant: ($, { grantId }) =>
       $.evolve({ busy: true, error: null }).run(RevokeOAuthGrantCmd.make({ grantId })),
     RevokedGrant: ($, { grantId }) =>
@@ -419,7 +400,6 @@ export const App = Html.component({
       $.evolve({ mcpOpen: true, mobileNavOpen: false, mintedAgent: null, error: null }).run(
         LoadTokens.make({}),
         LoadOAuthGrantsCmd.make({}),
-        LoadPasskeysCmd.make({}),
       ),
     ClosedMcp: ($) => $.evolve({ mcpOpen: false, mintedAgent: null }),
     SelectedMcpTab: ($, { tab }) => $.evolve({ mcpTab: tab }),

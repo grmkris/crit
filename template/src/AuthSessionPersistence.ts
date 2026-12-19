@@ -37,10 +37,10 @@ const sessionUnavailable = () => Sessions.SessionUnavailable.make({})
 const sessionInvalid = () => Sessions.SessionInvalid.make({})
 const staleAuth = () => Sessions.StaleAuthentication.make({})
 
-export type HookService = Hooks.LifecycleHooks['Service']
+type HookService = Hooks.LifecycleHooks['Service']
 type SessionPersistence = Sessions.StatefulSessionPersistence<typeof AccountClaims.Type>
 
-export const commitWithHooks = <A, E>(
+const commitWithHooks = <A, E>(
   hooks: HookService,
   mapHookError: () => E,
   owner: (journal: Hooks.CommitJournal) => Effect.Effect<A, E>,
@@ -51,7 +51,7 @@ export const commitWithHooks = <A, E>(
     Effect.map((committed) => committed.value),
   )
 
-export const tryDb = <A, E>(run: () => Promise<A>, onError: () => E) => Effect.tryPromise({ try: run, catch: onError })
+const tryDb = <A, E>(run: () => Promise<A>, onError: () => E) => Effect.tryPromise({ try: run, catch: onError })
 
 const makeAuthorityLayer = (db: D1Database) =>
   Layer.succeed(
@@ -121,6 +121,7 @@ const makeEstablish = (
     const encoded = yield* encodeSessionRecord(nextRecord).pipe(Effect.mapError(sessionUnavailable))
     return yield* commitWithHooks(hooks, sessionUnavailable, (journal) =>
       Effect.gen(function* () {
+        const prepared = prepare(nextRecord, journal)
         const inserted = yield* tryDb(
           () =>
             establishSession.run(db, {
@@ -136,7 +137,7 @@ const makeEstablish = (
           sessionUnavailable,
         )
         if (inserted === null) return yield* staleAuth()
-        return prepare(nextRecord, journal)
+        return prepared
       }),
     )
   })
@@ -175,6 +176,7 @@ const makeRotate = (db: D1Database, hooks: HookService): SessionPersistence['rot
     const encoded = yield* encodeSessionRecord(nextRecord).pipe(Effect.mapError(sessionUnavailable))
     return yield* commitWithHooks(hooks, sessionUnavailable, (journal) =>
       Effect.gen(function* () {
+        const prepared = prepare(nextRecord, journal)
         const rotated = yield* tryDb(
           () =>
             rotateSession.run(db, {
@@ -191,7 +193,7 @@ const makeRotate = (db: D1Database, hooks: HookService): SessionPersistence['rot
           sessionUnavailable,
         )
         if (rotated === null) return yield* Sessions.SessionConflict.make({})
-        return prepare(nextRecord, journal)
+        return prepared
       }),
     )
   })
@@ -212,9 +214,14 @@ const makeRevocations = (
     prepare: Sessions.PrepareSessionCommit<void, A>,
   ) =>
     commitWithHooks(hooks, sessionUnavailable, (journal) =>
-      tryDb(() => revokeSessionById.run(db, { session_id: sessionId, subject_id: subjectId }), sessionUnavailable).pipe(
-        Effect.map(() => prepare(undefined, journal)),
-      ),
+      Effect.gen(function* () {
+        const prepared = prepare(undefined, journal)
+        yield* tryDb(
+          () => revokeSessionById.run(db, { session_id: sessionId, subject_id: subjectId }),
+          sessionUnavailable,
+        )
+        return prepared
+      }),
     ).pipe(Effect.withSpan('crit.auth.sessions.revoke')),
   revokeAll: <A>(
     { subjectId, expectedSecurityRevision }: Parameters<SessionPersistence['revokeAll']>[0],
@@ -224,6 +231,7 @@ const makeRevocations = (
       const nextRevision = yield* random.uuidV4()
       return yield* commitWithHooks(hooks, sessionUnavailable, (journal) =>
         Effect.gen(function* () {
+          const prepared = prepare(undefined, journal)
           const [bumped] = yield* tryDb(
             () =>
               batch(db, [
@@ -232,12 +240,12 @@ const makeRevocations = (
                   expected_revision: expectedSecurityRevision,
                   next_revision: nextRevision,
                 }),
-                revokeAllSubjectSessions.bindParams({ subject_id: subjectId }),
+                revokeAllSubjectSessions.bindParams({ subject_id: subjectId, next_revision: nextRevision }),
               ]),
             sessionUnavailable,
           )
           if (bumped === null) return yield* staleAuth()
-          return prepare(undefined, journal)
+          return prepared
         }),
       )
     }).pipe(Effect.withSpan('crit.auth.sessions.revokeAll')),

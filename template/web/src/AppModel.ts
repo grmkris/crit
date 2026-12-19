@@ -2,11 +2,11 @@
 import { UiSchema } from 'effect/ui'
 import { Schema } from 'effect'
 import { CommentView } from '../../src/CommentModel.ts'
-import { AgentTokenView, FeedItemView, LinkResponse, OAuthGrantView, PasskeyView, Visibility } from '../../src/Model.ts'
+import { AgentTokenView, FeedItemView, LinkResponse, OAuthGrantView, Visibility } from '../../src/Model.ts'
 import { MeView } from './ApiClient.ts'
 import { emptyUrlState, UrlState } from './UrlState.ts'
 
-const McpTabSchema = Schema.Literals(['oauth', 'mysi', 'passkeys'])
+const McpTabSchema = Schema.Literals(['oauth', 'mysi'])
 const ComposeTabSchema = Schema.Literals(['write', 'preview'])
 export const ComposeFormatKind = Schema.Literals(['h2', 'bold', 'italic', 'code', 'quote', 'list', 'link'])
 
@@ -97,13 +97,11 @@ export const AppModel = Schema.Struct({
   composeRefs: Schema.String,
   composeBody: Schema.String,
   composeAttachments: Schema.Array(ComposeAttachmentSchema),
-  // Settings / MCP / Passkeys dialog
+  // Settings / MCP dialog
   mcpOpen: Schema.Boolean,
   mcpTab: McpTabSchema,
   tokens: Schema.Array(AgentTokenView),
   grants: Schema.Array(OAuthGrantView),
-  passkeys: Schema.Array(PasskeyView),
-  newPasskeyName: Schema.String,
   newAgentSlug: Schema.String,
   newAgentName: Schema.String,
   newAgentOwner: Schema.String,
@@ -123,7 +121,6 @@ export const AppMessage = UiSchema.TaggedEnum({
   SubmittedEmailRequest: {},
   SentEmailCode: {},
   SubmittedEmailVerify: {},
-  ClickedPasskeySignIn: {},
   SignedIn: {},
   ClickedLogout: {},
   LoggedOut: {},
@@ -137,12 +134,6 @@ export const AppMessage = UiSchema.TaggedEnum({
   LoadedComments: { slug: Schema.String, comments: Schema.Array(CommentView) },
   LoadedTokens: { tokens: Schema.Array(AgentTokenView) },
   LoadedGrants: { grants: Schema.Array(OAuthGrantView) },
-  LoadedPasskeys: { passkeys: Schema.Array(PasskeyView) },
-  ChangedPasskeyName: { value: Schema.String },
-  ClickedEnrollPasskey: {},
-  EnrolledPasskey: {},
-  ClickedRemovePasskey: { credentialId: Schema.String },
-  RemovedPasskey: { credentialId: Schema.String },
   ClickedRevokeGrant: { grantId: Schema.String },
   RevokedGrant: { grantId: Schema.String },
   ToggledNeedsReview: {},
@@ -280,8 +271,6 @@ export const initialModel = (url: UrlState = emptyUrlState): AppModel => ({
   mcpTab: 'oauth',
   tokens: [],
   grants: [],
-  passkeys: [],
-  newPasskeyName: '',
   newAgentSlug: '',
   newAgentName: '',
   newAgentOwner: '',

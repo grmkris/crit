@@ -23,7 +23,7 @@ export interface Env {
   readonly BLOB_GRACE_HOURS?: string
   /** The secret the agents' API and CLI accept as a bearer token. */
   readonly PUBLISH_TOKEN?: string
-  /** Set to `yielded` when the Worker runs `@yielded/auth` (Passkeys + Email OTP + OAuth 2.1 MCP). */
+  /** Set to `yielded` when the Worker runs `@yielded/auth` (Email OTP + stateful sessions + OAuth 2.1 MCP). */
   readonly AUTH_MODE?: string
   /** JSON array of lowercase team emails allowed to sign in. */
   readonly TEAM_EMAILS?: string
@@ -37,7 +37,7 @@ export interface Env {
   readonly AUTH_EMAIL_FROM?: string
 }
 
-/** Whether this site has a team side (`@yielded/auth` Passkeys + Email OTP). */
+/** Whether this site has a team side (`@yielded/auth` Email OTP + stateful sessions). */
 export const hasTeam = (env: Env): boolean => env.AUTH_MODE === 'yielded'
 
 /** Resolved session secret for `@yielded/auth`, OAuth signing, and partner cookies. */

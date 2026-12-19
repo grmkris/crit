@@ -88,6 +88,22 @@ const handshake = async (to: Instance) => {
   })
   expect(dcr.status).toBe(201)
   expect(await dcr.text()).toContain('client_id')
+  for (const badUri of [
+    'http://evil.example/cb',
+    'javascript:alert(1)',
+    'vbscript:msgbox(1)',
+    'file:///etc/passwd',
+    'blob:https://evil.example/1',
+    'https://user:pass@evil.example/cb',
+    'https://evil.example/cb#frag',
+  ]) {
+    const badDcr = await fetch(`${to.url}/oauth/mcp/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ client_name: 'Bad Client', redirect_uris: [badUri] }),
+    })
+    expect({ badUri, status: badDcr.status }).toEqual({ badUri, status: 400 })
+  }
   expect((await postAt(mcpUrl, { jsonrpc: '2.0', id: 1, method: 'ping' }, 'wrong')).status).toBe(401)
   expect((await fetch(mcpUrl, { headers: { authorization: `Bearer ${to.token}` } })).status).toBe(405)
 
@@ -218,6 +234,14 @@ const multiAgentHandoff = async (to: Instance) => {
   // Cross-agent URL mismatch is rejected cleanly.
   const wrongUrl = await postAt(codex.agent.mcpUrl, { jsonrpc: '2.0', id: 1, method: 'ping' }, claude.token)
   expect(wrongUrl.status).toBe(403)
+
+  // Default agent token (no share scope) cannot publish public posts via POST /api/posts.
+  const deniedPublic = await fetch(`${to.url}/api/posts`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${claude.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ title: 'Should stay private', body: 'No share scope', visibility: 'public' }),
+  })
+  expect(deniedPublic.status).toBe(403)
 
   // Agent A (claude via Mira) posts research mentioning @codex.
   const posted = await toolAt(claude.agent.mcpUrl, claude.token, 'board_post', {

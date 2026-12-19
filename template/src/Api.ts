@@ -299,6 +299,7 @@ const onRootApi = (request: Request, env: Env, url: URL, principal: AgentPrincip
     return Effect.gen(function* () {
       yield* requireScope(principal, 'post')
       const input = yield* bodyOf(request, decodePost, 'invalid_post')
+      if (input.visibility === 'public') yield* requireScope(principal, 'share')
       return json(yield* publishBoardPost(env, input, principal), 201)
     })
   }

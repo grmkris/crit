@@ -2,28 +2,23 @@
  * `@yielded/auth` runtime for crit:
  * - Stateful D1 sessions (`__Host-crit-session` on HTTPS, `crit-session` on HTTP loopback)
  * - 6-digit Email OTP verification issuing genuine `@yielded/auth` stateful sessions
- * - WebAuthn Passkeys (sign-in + enrollment + management) via `@yielded/auth-simplewebauthn/Server`
  */
-import { Auth, Http, Passkey, Schema as AuthSchema, Sessions } from '@yielded/auth'
+import { Auth, Http, Schema as AuthSchema, Sessions } from '@yielded/auth'
 import * as WebCrypto from '@yielded/auth/WebCrypto'
-import * as SimpleWebAuthnServer from '@yielded/auth-simplewebauthn/Server'
 import { DateTime, Effect, Layer, Option, Redacted, Schema } from 'effect'
 import * as HttpRouter from 'effect/http/HttpRouter'
 import * as HttpServer from 'effect/http/HttpServer'
 import { batch } from 'reylo'
 import deleteSessionById from '../sql/auth/delete_session_by_id.sql'
-import incAttempt from '../sql/auth/inc_attempt.sql'
 import insertCode from '../sql/auth/insert_code.sql'
 import markCodeUsed from '../sql/auth/mark_code_used.sql'
 import markEmailCodesUsed from '../sql/auth/mark_email_codes_used.sql'
-import readAccount from '../sql/auth/read_account.sql'
 import readActiveCode from '../sql/auth/read_active_code.sql'
-import readAttempt from '../sql/auth/read_attempt.sql'
-import resetAttempt from '../sql/auth/reset_attempt.sql'
+import recordAttempt from '../sql/auth/record_attempt.sql'
 import upsertAccount from '../sql/auth/upsert_account.sql'
 import upsertCredential from '../sql/auth/upsert_credential.sql'
 import { makeAuthPersistenceLayer } from './AuthPersistence.ts'
-import { AccountClaims, AppAuth, authCsrf, authRequirement, sessionConfig, sessionCookieName } from './AuthSchema.ts'
+import { AppAuth, authCsrf, sessionConfig, sessionCookieName } from './AuthSchema.ts'
 import { nameOf } from './Comments.ts'
 import { deriveKeyBase64Url, randomCode6, randomId, readCookie, sha256Hex } from './Crypto.ts'
 import { type Env, hasTeam, sessionDaysOf, sessionSecretOf, teamEmailsOf } from './Env.ts'
@@ -37,9 +32,6 @@ export interface HumanSession {
 
 const EmailRequestBody = Schema.Struct({ email: Schema.String })
 const EmailVerifyBody = Schema.Struct({ email: Schema.String, code: Schema.String })
-
-const isLoopbackHost = (hostname: string): boolean =>
-  hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1' || hostname === '[::1]'
 
 const isSecureOrigin = (url: URL): boolean => url.protocol === 'https:'
 
@@ -68,67 +60,6 @@ const ensureAuthAccounts = Effect.fn('crit.auth.ensureAccounts')(function* (env:
   yield* attempt(() => batch(env.DB, stmts))
 })
 
-const makePasskeyClaimsLayer = (db: D1Database) =>
-  Layer.succeed(
-    AppAuth.strategies.passkey.SessionClaims,
-    AppAuth.strategies.passkey.SessionClaims.of({
-      resolve: ({ subjectId }) =>
-        Effect.tryPromise({
-          try: () => readAccount.run(db, { id: subjectId }),
-          catch: () => Passkey.PasskeyUnavailable.make({}),
-        }).pipe(
-          Effect.flatMap((acc) => {
-            if (acc === null || acc.enabled !== 1) return Effect.fail(Passkey.PasskeyUnavailable.make({}))
-            return Schema.decodeUnknownEffect(AccountClaims)({ email: acc.email, name: acc.name }).pipe(
-              Effect.mapError(() => Passkey.PasskeyUnavailable.make({})),
-            )
-          }),
-        ),
-    }),
-  )
-
-const passkeyActionEvidenceLayer = Layer.succeed(
-  Passkey.PasskeyActionEvidence,
-  Passkey.PasskeyActionEvidence.of({
-    verify: ({ invocation, challenge }) =>
-      Effect.gen(function* () {
-        if (!('subjectId' in invocation) || invocation.subjectId !== challenge.revision.subjectId) {
-          return yield* Passkey.PasskeyActionRequired.make({})
-        }
-        const now = yield* DateTime.now
-        const credId = `email-otp:${invocation.subjectId}`
-        const credentials = challenge.revision.credentials.some((item) => item.credentialId === credId)
-          ? challenge.revision.credentials
-          : [
-              ...challenge.revision.credentials,
-              { credentialId: credId, revision: Sessions.SecurityRevision.make('rev-1') },
-            ]
-        return {
-          evidence: Sessions.AuthenticationEvidence.make({
-            revision: {
-              subjectId: challenge.revision.subjectId,
-              securityRevision: challenge.revision.securityRevision,
-              credentials,
-            },
-            flowId: Sessions.AuthenticationFlowId.make(String(challenge.flowId)),
-            bindingDigest: challenge.bindingDigest,
-            proofs: [
-              {
-                method: 'session',
-                credentialId: credId,
-                factors: ['possession'],
-                userVerified: false,
-                phishingResistant: false,
-                verifiedAt: now,
-              },
-            ],
-          }),
-          requirement: authRequirement,
-        }
-      }),
-  }),
-)
-
 const buildAuthRuntime = (env: Env, url: URL) =>
   Effect.gen(function* () {
     const secret = sessionSecretOf(env)
@@ -140,21 +71,12 @@ const buildAuthRuntime = (env: Env, url: URL) =>
       cookie: { name: sessionCookieName(secure), secure, sameSite: 'lax' },
       csrf: authCsrf,
     })
-    const passkeyConfig = Passkey.PasskeyConfig.layer({
-      id: url.hostname,
-      name: env.TITLE || 'crit',
-      origins: [url.origin],
-      developmentLocalhost: isLoopbackHost(url.hostname),
-    })
     const core = Layer.mergeAll(
       Auth.RequestBindingConfig.layer({
         lifetimeMillis: 1_800_000,
         generation: 1,
         keyring: { activeKeyId: 'k1', keys: [{ id: 'k1', material: Redacted.make(reqKey) }] },
       }),
-      passkeyConfig,
-      SimpleWebAuthnServer.layer.pipe(Layer.provide(passkeyConfig)),
-      passkeyActionEvidenceLayer,
       WebCrypto.layer,
       Auth.AuthConfig.layer({ secret: authSecret }),
     )
@@ -163,7 +85,6 @@ const buildAuthRuntime = (env: Env, url: URL) =>
     const dependencies = http.layer.pipe(
       Layer.provideMerge(AppAuth.layer),
       Layer.provideMerge(sessionLayer),
-      Layer.provide(makePasskeyClaimsLayer(env.DB)),
       Layer.provideMerge(persistence),
       Layer.provideMerge(core),
     )
@@ -199,7 +120,7 @@ export const verifyHumanSession = Effect.fn('crit.auth.verifySession')(function*
   )
 })
 
-const checkRateLimit = Effect.fn('crit.auth.rateLimit')(function* (
+export const checkRateLimit = Effect.fn('crit.auth.rateLimit')(function* (
   db: D1Database,
   bucket: string,
   maxAttempts: number,
@@ -208,13 +129,8 @@ const checkRateLimit = Effect.fn('crit.auth.rateLimit')(function* (
   const now = yield* DateTime.now
   const nowIso = DateTime.formatIso(now)
   const cutoffIso = DateTime.formatIso(DateTime.subtract(now, { minutes: windowMinutes }))
-  const row = yield* attempt(() => readAttempt.run(db, { bucket }))
-  if (row !== null && row.window_start >= cutoffIso) {
-    if (row.failures >= maxAttempts) return yield* refuse(429, 'rate_limited')
-    yield* attempt(() => incAttempt.run(db, { bucket }))
-    return
-  }
-  yield* attempt(() => resetAttempt.run(db, { bucket, window_start: nowIso }))
+  const row = yield* attempt(() => recordAttempt.run(db, { bucket, window_start: nowIso, cutoff_iso: cutoffIso }))
+  if ((row?.failures ?? 0) > maxAttempts) return yield* refuse(429, 'rate_limited')
 })
 
 const makeSessionCookie = (name: string, value: string, maxAgeSeconds: number, secure: boolean): string => {
@@ -234,32 +150,35 @@ const establishEmailSession = Effect.fn('crit.auth.establishEmailSession')(funct
   const bindingHash = yield* attempt(() => sha256Hex(`email-otp:${email}:${flowId}`))
   const subjectId = AuthSchema.SubjectId.make(email)
   const credId = `email-otp:${email}`
-  const evidence = Sessions.AuthenticationEvidence.make({
-    revision: {
-      subjectId,
-      securityRevision: Sessions.SecurityRevision.make('rev-1'),
-      credentials: [{ credentialId: credId, revision: Sessions.SecurityRevision.make('rev-1') }],
-    },
-    flowId,
-    bindingDigest: AuthSchema.TokenDigest.make(bindingHash),
-    proofs: [
-      {
-        method: 'email-otp',
-        credentialId: credId,
-        factors: ['possession'],
-        userVerified: false,
-        phishingResistant: false,
-        verifiedAt: now,
-      },
-    ],
-  })
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const ctx = yield* buildAuthContext(env, url)
       const prepared = yield* Effect.provide(
-        Effect.flatMap(AppAuth.sessions.SessionStrategy, (strategy) =>
-          strategy.prepareEstablish({ evidence, claims: { email, name }, requirement: authRequirement }),
-        ),
+        Effect.gen(function* () {
+          const authority = yield* Sessions.AuthenticationAuthority
+          const captured = yield* authority.capture(subjectId, [credId])
+          const evidence = Sessions.AuthenticationEvidence.make({
+            revision: captured.revision,
+            flowId,
+            bindingDigest: AuthSchema.TokenDigest.make(bindingHash),
+            proofs: [
+              {
+                method: 'email-otp',
+                credentialId: credId,
+                factors: ['possession'],
+                userVerified: false,
+                phishingResistant: false,
+                verifiedAt: now,
+              },
+            ],
+          })
+          const strategy = yield* AppAuth.sessions.SessionStrategy
+          return yield* strategy.prepareEstablish({
+            evidence,
+            claims: { email, name },
+            requirement: captured.requirement,
+          })
+        }),
         ctx,
       ).pipe(Effect.mapError((cause) => new Unavailable({ cause })))
       const result = yield* prepared.read.pipe(Effect.mapError((cause) => new Unavailable({ cause })))
@@ -316,6 +235,8 @@ const handleEmailVerify = Effect.fn('crit.auth.emailVerify')(function* (request:
   const email = normalizeEmail(body.email)
   const code = body.code.trim().replaceAll(/[\s-]+/gu, '')
   if (email === undefined || !/^\d{6}$/u.test(code)) return yield* refuse(400, 'invalid_code')
+  const ip = request.headers.get('cf-connecting-ip') ?? 'local'
+  yield* checkRateLimit(env.DB, `otp-ver-ip:${ip}`, 24, 15)
   yield* checkRateLimit(env.DB, `otp-ver:${email}`, 12, 15)
   if (!teamEmailsOf(env).includes(email)) return yield* refuse(401, 'invalid_code')
   const nowIso = DateTime.formatIso(yield* DateTime.now)
@@ -367,14 +288,14 @@ const forwardToYieldedHttp = Effect.fn('crit.auth.forwardYielded')(function* (re
     rt.http.routes().pipe(Layer.provide(rt.dependencies), Layer.provide(HttpServer.layerServices)),
     { disableLogger: true },
   )
-  try {
-    const res = yield* attempt(() => webHandler.handler(request))
-    const headers = new Headers(res.headers)
-    for (const [k, v] of Object.entries(guardHeaders)) headers.set(k, v)
-    return new Response(res.body, { status: res.status, statusText: res.statusText, headers })
-  } finally {
-    yield* attempt(() => webHandler.dispose()).pipe(Effect.ignore)
-  }
+  return yield* attempt(() => webHandler.handler(request)).pipe(
+    Effect.map((res) => {
+      const headers = new Headers(res.headers)
+      for (const [k, v] of Object.entries(guardHeaders)) headers.set(k, v)
+      return new Response(res.body, { status: res.status, statusText: res.statusText, headers })
+    }),
+    Effect.ensuring(attempt(() => webHandler.dispose()).pipe(Effect.ignore)),
+  )
 })
 
 export const handleAuth = Effect.fn('crit.auth.handle')(function* (request: Request, env: Env) {

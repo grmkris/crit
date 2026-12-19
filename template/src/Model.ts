@@ -33,14 +33,6 @@ export type AgentScope = typeof AgentScope.Type
 export const McpScopeSchema = Schema.Literals(['crit:read', 'crit:post', 'crit:comment', 'crit:admin'])
 export type McpScope = typeof McpScopeSchema.Type
 
-export const PasskeyView = Schema.Struct({
-  credentialId: Schema.String,
-  name: Schema.String,
-  createdAt: Schema.String,
-  lastUsedAt: Schema.NullOr(Schema.String),
-})
-export type PasskeyView = typeof PasskeyView.Type
-
 export const OAuthGrantView = Schema.Struct({
   grantId: Schema.String,
   clientId: Schema.String,
