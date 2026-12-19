@@ -3,11 +3,11 @@
  * project deploys. Exercises `@yielded/auth` 6-digit email OTP sign-in, stateful D1 sessions, publishing, share links,
  * public pages, team controls, per-page partner passwords, comments, OAuth 2.1 MCP, and per-agent `/mcp/<slug>`.
  */
-import { expect } from 'bun:test'
+import { expect } from 'vitest'
 import { readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import * as Cloudflare from '@alchemy.run/cloudflare'
-import * as Test from '@alchemy.run/test/Bun'
+import * as Test from '@alchemy.run/test/Vitest'
 import * as Alchemy from 'alchemy'
 import { Effect, Schema } from 'effect'
 import type { SiteConfig } from '../crit.config.ts'
@@ -146,7 +146,7 @@ const passkeyEnrollment = async (url: string, member: Record<string, string>) =>
     body: JSON.stringify({ payload: { limit: 50 } }),
   })
   const listBody = await listRes.text()
-  expect(listRes.status, listBody).toBe(200)
+  expect({ status: listRes.status, body: listBody }).toMatchObject({ status: 200 })
   const beginRes = await fetch(`${url}/api/auth/passkeyEnrollBegin`, {
     method: 'POST',
     headers,
@@ -160,7 +160,7 @@ const passkeyEnrollment = async (url: string, member: Record<string, string>) =>
     }),
   })
   const beginBody = await beginRes.text()
-  expect(beginRes.status, beginBody).toBe(200)
+  expect({ status: beginRes.status, body: beginBody }).toMatchObject({ status: 200 })
   expect(beginBody).toContain('challenge')
   expect(beginRes.headers.get('set-cookie')).toContain('request-binding')
 }
@@ -191,7 +191,10 @@ const publishing = async (to: Instance) => {
   const unknown = [{ path: 'index.html', sha256: 'b'.repeat(64), size: 3, contentType: 'text/html' }]
   expect(await refusal(commit(to, 'ghost', unknown, `native-${randomToken()}`))).toBe('409 blobs_missing')
   for (const name of ['p', 's', 'api', 'mcp', 'lib', '_crit', 'cdn-cgi', 'oauth', 'login']) {
-    expect(await refusal(commit(to, name, manifest, `native-${randomToken()}`)), name).toBe('422 reserved_name')
+    expect({ name, outcome: await refusal(commit(to, name, manifest, `native-${randomToken()}`)) }).toEqual({
+      name,
+      outcome: '422 reserved_name',
+    })
   }
 }
 
@@ -290,7 +293,7 @@ const addresses = async (to: Instance, member: Record<string, string>, link: str
       '/spike/_crit/comments?page=spike',
       '/nothing-here/',
     ]) {
-      expect(await status(`${to.url}${path}`, { headers }), path).toBe(403)
+      expect({ path, status: await status(`${to.url}${path}`, { headers }) }).toEqual({ path, status: 403 })
     }
     expect(await status(`${to.url}/_crit/pages/spike/visibility`, { method: 'POST', headers })).toBe(403)
   }
@@ -299,7 +302,7 @@ const addresses = async (to: Instance, member: Record<string, string>, link: str
   expect(htmlNav.headers.get('location')).toBe('/?next=%2Fspike%2F')
 
   for (const path of ['/p/spike/', '/p/spike/media/film.mp4', '/p', '/s', '/p/', '/s/']) {
-    expect(await status(`${to.url}${path}`), path).toBe(404)
+    expect({ path, status: await status(`${to.url}${path}`) }).toEqual({ path, status: 404 })
   }
   expect(await status(link)).toBe(200)
   expect(await status(`${to.url}/api/pages`, { headers: member })).toBe(401)
@@ -476,22 +479,24 @@ test(
   { timeout: 180_000 },
 )
 
+const withoutTeam = async (to: Instance) => {
+  await publish(to, 'spike', files)
+  for (const path of ['/', '/spike/', '/spike/_crit/comments?page=spike', '/p/spike/']) {
+    expect({ path, status: await status(`${to.url}${path}`) }).toEqual({ path, status: 404 })
+  }
+  expect(await refusal(publish(to, 'spike', files, { visibility: 'public' }))).toBe('422 public_pages_off')
+  const open = call(to, { method: 'POST', path: '/api/pages/spike/visibility', json: { visibility: 'public' } })
+  expect(await refusal(open)).toBe('422 public_pages_off')
+  await viewOnly(await linkFor(to, 'spike'))
+  await call(to, { method: 'DELETE', path: '/api/pages/spike' })
+}
+
 test(
   'a site without team auth has no team side, opens no page when public pages are off, and its visitors only read',
   Effect.gen(function* () {
     const { url } = yield* brief
     const to: Instance = { url: url.replace(/\/+$/u, ''), token: publishToken }
-    yield* Effect.promise(async () => {
-      await publish(to, 'spike', files)
-      for (const path of ['/', '/spike/', '/spike/_crit/comments?page=spike', '/p/spike/']) {
-        expect(await status(`${to.url}${path}`), path).toBe(404)
-      }
-      expect(await refusal(publish(to, 'spike', files, { visibility: 'public' }))).toBe('422 public_pages_off')
-      const open = call(to, { method: 'POST', path: '/api/pages/spike/visibility', json: { visibility: 'public' } })
-      expect(await refusal(open)).toBe('422 public_pages_off')
-      await viewOnly(await linkFor(to, 'spike'))
-      await call(to, { method: 'DELETE', path: '/api/pages/spike' })
-    })
+    yield* Effect.promise(() => withoutTeam(to))
   }),
   { timeout: 60_000 },
 )

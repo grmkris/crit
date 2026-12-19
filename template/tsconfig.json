@@ -53,7 +53,6 @@
           "unknownRuleName": "error"
         },
         "allowedUnstableApis": [
-          "@effect/platform-bun",
           "@effect/platform-node",
           "@effect/vitest",
           "effect/http",
@@ -88,14 +87,16 @@
       }
     ]
   },
+  "contentMappers": [{ "package": "reylo" }],
   "include": [
     "*.ts",
     "src/**/*.ts",
+    "sql/**/*.sql",
     "web/src/**/*.ts",
     "pages/_template.src/**/*.ts",
     "client/**/*.ts",
     "scripts/**/*.ts",
     "test/**/*.ts"
   ],
-  "exclude": ["node_modules", "dist", ".alchemy"]
+  "exclude": ["migrations", "node_modules", "dist", "web/dist", ".alchemy", ".local", "reylo"]
 }

@@ -36,9 +36,7 @@
         "@alchemy.run/cloudflare": "catalog:",
         "@alchemy.run/test": "catalog:",
         "@cloudflare/workers-types": "catalog:",
-        "@effect/platform-bun": "catalog:",
         "@effect/platform-node": "catalog:",
-        "@effect/sql-d1": "catalog:",
         "@effect/vitest": "catalog:",
         "@simplewebauthn/browser": "catalog:",
         "@simplewebauthn/server": "catalog:",
@@ -46,15 +44,14 @@
         "@types/bun": "catalog:",
         "@types/node": "catalog:",
         "@yielded/auth": "catalog:",
-        "@yielded/auth-persistence-drizzle": "catalog:",
         "@yielded/auth-simplewebauthn": "catalog:",
         "alchemy": "catalog:",
         "class-variance-authority": "catalog:",
         "clsx": "catalog:",
-        "drizzle-orm": "catalog:",
         "effect": "catalog:",
         "modern-screenshot": "catalog:",
         "pele": "catalog:",
+        "reylo": "catalog:",
         "tailwind-merge": "catalog:",
         "tailwindcss": "catalog:",
         "tw-animate-css": "catalog:",
@@ -72,7 +69,6 @@
   },
   "overrides": {
     "@effect/platform-browser": "4.2.1",
-    "@effect/platform-bun": "4.2.1",
     "@effect/platform-node": "4.2.1",
     "@effect/platform-node-shared": "4.2.1",
     "@effect/vitest": "4.2.1",
@@ -83,9 +79,7 @@
     "@alchemy.run/cloudflare": "2.0.0-beta.88",
     "@alchemy.run/test": "2.0.0-beta.88",
     "@cloudflare/workers-types": "5.20261214.1",
-    "@effect/platform-bun": "4.2.1",
     "@effect/platform-node": "4.2.1",
-    "@effect/sql-d1": "4.2.1",
     "@effect/vitest": "4.2.1",
     "@simplewebauthn/browser": "14.2.0",
     "@simplewebauthn/server": "14.2.1",
@@ -93,15 +87,14 @@
     "@types/bun": "1.4.5",
     "@types/node": "26.6.12",
     "@yielded/auth": "0.1.0-beta.50",
-    "@yielded/auth-persistence-drizzle": "0.1.0-beta.50",
     "@yielded/auth-simplewebauthn": "0.1.0-beta.50",
     "alchemy": "2.0.0-beta.88",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
-    "drizzle-orm": "1.0.0-rc.6",
     "effect": "4.2.1",
     "modern-screenshot": "4.7.0",
     "pele": "1.13.0",
+    "reylo": "0.12.0",
     "tailwind-merge": "3.7.3",
     "tailwindcss": "4.3.5",
     "tw-animate-css": "1.5.0",
@@ -456,6 +449,22 @@
 
     "@redis/time-series": ["@redis/time-series@6.3.1", "", { "peerDependencies": { "@redis/client": "^6.3.1" } }, "sha512-MNDgrm+i63M/1a+XA+HcDsScwt4uBh/fGGJ84swTQZTFK5K5wMmxdlTRa4ZgmNJzjxMaszW/ipPScMUGV3aAMg=="],
 
+    "@reylosql/engine-darwin-arm64": ["@reylosql/engine-darwin-arm64@0.12.0", "", { "os": "darwin", "cpu": "arm64" }, "sha512-Kt4zVPIkzmSjjfYqlO39YjbD1T5NBbLEawUJbH1dadxEP8fhzwXLHMD9081aFqNjZY60vGs9v/M3la9h7+nPYQ=="],
+
+    "@reylosql/engine-darwin-x64": ["@reylosql/engine-darwin-x64@0.12.0", "", { "os": "darwin", "cpu": "x64" }, "sha512-cLw9C/01Q0WE34fQ2RRJcTxZjNakhTYGc0tQQx/8DR//TEVkjm7RI27+8zt2DVhEOr9t8VFGN/SNRJlJI7CAnQ=="],
+
+    "@reylosql/engine-linux-arm64": ["@reylosql/engine-linux-arm64@0.12.0", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-N3765OBnvwwb+ZV5UjgSqum2LCpr2XOqPjZmyZKAUBlum1dhw5q+fNWC50EswKd/jNIWepeSvBLIV4NX+Y3vEw=="],
+
+    "@reylosql/engine-linux-arm64-musl": ["@reylosql/engine-linux-arm64-musl@0.12.0", "", { "os": "linux", "cpu": "arm64", "libc": "musl" }, "sha512-ar0gskcWRHwp15RW50EHmhjgjYK3CiewvSa/J8TMu2eQ1E5MPFvuUPEnFxVvQXo8tVydVp8PolX6u/tn6dM7kQ=="],
+
+    "@reylosql/engine-linux-x64": ["@reylosql/engine-linux-x64@0.12.0", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-mSYs/Z8BGrQ3IQz+9chkaMNMBEzyOlV3yWMfqdSv7PfIqoAl2rVglOh16oh8PoZE63oSm0348wthqYfJKliCeA=="],
+
+    "@reylosql/engine-linux-x64-musl": ["@reylosql/engine-linux-x64-musl@0.12.0", "", { "os": "linux", "cpu": "x64", "libc": "musl" }, "sha512-kA/Xy8QwfZBOBW/efFTvAvB54Evv5lJTiZfSQtpSQLm01DizWT13a+kA7MAb8llSoxHgWOhzG//Cgq5axt/X6w=="],
+
+    "@reylosql/engine-win32-arm64": ["@reylosql/engine-win32-arm64@0.12.0", "", { "os": "win32", "cpu": "arm64" }, "sha512-ajDkvdIOn0GBEeamPSy3bXuzsWUQvm7V71v3Zrmox7hBbOsl7H2+lEYKOY9/N/J6jMQYsQdTW9GCzD4yIUv03g=="],
+
+    "@reylosql/engine-win32-x64": ["@reylosql/engine-win32-x64@0.12.0", "", { "os": "win32", "cpu": "x64" }, "sha512-4PT3FkX2tubKZYim5ueLmUkWM25mX/oZT7oucIQy9w9+ClW5ct942T74m62Zt3idmTJG5QgYmwVNEOnnZ7eA7A=="],
+
     "@rolldown/binding-android-arm-eabi": ["@rolldown/binding-android-arm-eabi@1.2.16", "", { "os": "android", "cpu": "arm" }, "sha512-ia3DwAs0OsMGS7+IConptSiyk9pEXkOx/AbJ2n/lAGxH3QkWQus1t8d7gnAT38FCU2sQu8lUbeR6AiZFv4JxaA=="],
 
     "@rolldown/binding-android-arm64": ["@rolldown/binding-android-arm64@1.2.16", "", { "os": "android", "cpu": "arm64" }, "sha512-kx5wBiMB6E7TEvpl2B9gjLU004BkvEm2Dr941BFjx/SontPwSzNuQUIoVKxHHoSjpFIfHMmcguyLOtyn0hObRg=="],
@@ -602,10 +611,6 @@
 
     "@yielded/auth": ["@yielded/auth@0.1.0-beta.50", "", { "dependencies": { "@yielded/oauth": "0.1.0-beta.50" }, "peerDependencies": { "effect": "^4.1.4" } }, "sha512-koEWVJ1sy1SFmSyed5ffoOLu8U3SrANr8QJyszUW/ZbwWnnX1QS6IrUquORcBTREAY4sUAuzGyGQTvuz3ucRaA=="],
 
-    "@yielded/auth-persistence": ["@yielded/auth-persistence@0.1.0-beta.50", "", { "dependencies": { "@yielded/auth": "0.1.0-beta.50" }, "peerDependencies": { "effect": "^4.1.4" } }, "sha512-jUVkjlatogH1yol0SFG2MdkCnKxHjgi753LdOoIR6JvPCtqWT7Pjq+ItThLASstARVGTCMGF2jqqBVMi9v+7wA=="],
-
-    "@yielded/auth-persistence-drizzle": ["@yielded/auth-persistence-drizzle@0.1.0-beta.50", "", { "dependencies": { "@yielded/auth": "0.1.0-beta.50", "@yielded/auth-persistence": "0.1.0-beta.50" }, "peerDependencies": { "@effect/sql-d1": ">=4.1.0", "@effect/sql-libsql": ">=4.1.0", "@effect/sql-mysql2": ">=4.1.0", "@effect/sql-pg": ">=4.1.0", "@effect/sql-pglite": ">=4.1.0", "@effect/sql-sqlite-bun": ">=4.1.0", "@effect/sql-sqlite-do": ">=4.1.0", "@effect/sql-sqlite-node": ">=4.1.0", "@effect/sql-sqlite-wasm": ">=4.1.0", "drizzle-orm": ">=1.0.0-rc.5", "effect": "^4.1.4" }, "optionalPeers": ["@effect/sql-d1", "@effect/sql-libsql", "@effect/sql-mysql2", "@effect/sql-pg", "@effect/sql-pglite", "@effect/sql-sqlite-bun", "@effect/sql-sqlite-do", "@effect/sql-sqlite-node", "@effect/sql-sqlite-wasm"] }, "sha512-K741Y1VfrCLITo6kUmpYnKbI73P4q/SL0vgryixJboCLaLQJfnLXqM67btnyNU6sasZJ5mjr8CnscZdBYRz6fw=="],
-
     "@yielded/auth-simplewebauthn": ["@yielded/auth-simplewebauthn@0.1.0-beta.50", "", { "dependencies": { "@yielded/auth": "0.1.0-beta.50", "tldts": "7.4.19" }, "peerDependencies": { "@simplewebauthn/browser": ">=14.0.0 <15", "@simplewebauthn/server": ">=14.0.1 <15", "effect": "^4.1.4" }, "optionalPeers": ["@simplewebauthn/browser", "@simplewebauthn/server"] }, "sha512-/4z1IqkodmgFAi4jhGypLDhAPVJXAt8B84EIAqLfXNReedXN8N0zq8thnCvAzYgD0J/m3xg7FQq4W2mTkFJ6IQ=="],
 
     "@yielded/oauth": ["@yielded/oauth@0.1.0-beta.50", "", { "peerDependencies": { "effect": "^4.1.4" } }, "sha512-hWfDGul5ZXhCi8tmLXJpvs/o27UrLIiC/VShi37eOgS2qYQ7ir3JyqhMNAUcDGUHHmVQsAcMsqAPKXWPTjC/pw=="],
@@ -639,8 +644,6 @@
     "crit-site": ["crit-site@workspace:template"],
 
     "detect-libc": ["detect-libc@2.1.2", "", {}, "sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ=="],
-
-    "drizzle-orm": ["drizzle-orm@1.0.0-rc.6", "", { "peerDependencies": { "@aws-sdk/client-rds-data": ">=3", "@aws/aurora-dsql-node-postgres-connector": ">=0.1.9", "@aws/aurora-dsql-postgresjs-connector": ">=0.3.0", "@cloudflare/workers-types": ">=4", "@effect/sql-d1": ">=4.0.0", "@effect/sql-libsql": ">=4.0.0", "@effect/sql-mysql2": ">=4.0.0", "@effect/sql-pg": ">=4.0.0", "@effect/sql-pglite": ">=4.0.0", "@effect/sql-sqlite-bun": ">=4.0.0", "@effect/sql-sqlite-do": ">=4.0.0", "@effect/sql-sqlite-node": ">=4.0.0", "@effect/sql-sqlite-wasm": ">=4.0.0", "@electric-sql/pglite": ">=0.2.0", "@libsql/client": ">=0.10.0", "@libsql/client-wasm": ">=0.10.0", "@neondatabase/serverless": ">=0.10.0", "@op-engineering/op-sqlite": ">=17", "@opentelemetry/api": "^1.4.1", "@planetscale/database": ">=1.13", "@sinclair/typebox": ">=0.34.8", "@sqlitecloud/drivers": ">=1.0.653", "@tidbcloud/serverless": "*", "@tursodatabase/database": ">=0.7.1", "@tursodatabase/database-common": ">=0.7.1", "@tursodatabase/database-wasm": ">=0.7.1", "@tursodatabase/serverless": ">=1.4.0", "@tursodatabase/sync": ">=0.7.1", "@types/better-sqlite3": "*", "@types/mssql": ">=9.1.11", "@types/pg": "*", "@types/sql.js": "*", "@vercel/postgres": ">=0.8.0", "@xata.io/client": "*", "arktype": ">=2.0.0", "better-sqlite3": ">=9.3.0", "bun-types": "*", "effect": ">=4.0.0", "expo-sqlite": ">=14.0.0", "mssql": ">=11.0.1", "mysql2": ">=2", "pg": ">=8", "postgres": ">=3", "sql.js": ">=1", "sqlite3": ">=5", "typebox": ">=1.2.0", "valibot": ">=1.0.0-beta.7", "zod": "^3.25.0 || ^4.0.0" }, "optionalPeers": ["@aws-sdk/client-rds-data", "@aws/aurora-dsql-node-postgres-connector", "@aws/aurora-dsql-postgresjs-connector", "@cloudflare/workers-types", "@effect/sql-d1", "@effect/sql-libsql", "@effect/sql-mysql2", "@effect/sql-pg", "@effect/sql-pglite", "@effect/sql-sqlite-bun", "@effect/sql-sqlite-do", "@effect/sql-sqlite-node", "@effect/sql-sqlite-wasm", "@electric-sql/pglite", "@libsql/client", "@libsql/client-wasm", "@neondatabase/serverless", "@op-engineering/op-sqlite", "@opentelemetry/api", "@planetscale/database", "@sinclair/typebox", "@sqlitecloud/drivers", "@tidbcloud/serverless", "@tursodatabase/database", "@tursodatabase/database-common", "@tursodatabase/database-wasm", "@tursodatabase/serverless", "@tursodatabase/sync", "@types/better-sqlite3", "@types/mssql", "@types/pg", "@types/sql.js", "@vercel/postgres", "@xata.io/client", "arktype", "better-sqlite3", "bun-types", "effect", "expo-sqlite", "mssql", "mysql2", "pg", "postgres", "sql.js", "sqlite3", "typebox", "valibot", "zod"] }, "sha512-z/2UDIuD/IbA862MbficiLc0BZodaWoXqSrv3Opdi1k0lx5oK4iX+rayJ1RwHbwFvvDGJpVP2mTYwxefar1xEg=="],
 
     "effect": ["effect@4.2.1", "", {}, "sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw=="],
 
@@ -799,6 +802,8 @@
     "repoagents": ["repoagents@1.2.0", "", { "bin": { "repoagents": "dist/repoagents.js" } }, "sha512-s9QZpb3YFN6MAhtmfx88LcerP9xtFGywWW263hrVWanIcHlPyhJrfOc6RbzQi8m48GJhwzUPIexBfocUF3hHdQ=="],
 
     "resolve-pkg-maps": ["resolve-pkg-maps@1.0.0", "", {}, "sha512-seS2Tj26TBVOC2NIc2rOe2y2ZO7efxITtLZcGSOnHHNOQ7CkiUBfw0Iw2ck6xkIhPwLhKNLS8BO+hEpngQlqzw=="],
+
+    "reylo": ["reylo@0.12.0", "", { "optionalDependencies": { "@reylosql/engine-darwin-arm64": "0.12.0", "@reylosql/engine-darwin-x64": "0.12.0", "@reylosql/engine-linux-arm64": "0.12.0", "@reylosql/engine-linux-arm64-musl": "0.12.0", "@reylosql/engine-linux-x64": "0.12.0", "@reylosql/engine-linux-x64-musl": "0.12.0", "@reylosql/engine-win32-arm64": "0.12.0", "@reylosql/engine-win32-x64": "0.12.0" }, "peerDependencies": { "effect": "^4.1.6", "slonik": ">=49.12.0" }, "optionalPeers": ["effect", "slonik"], "bin": { "reylo": "src/cli.js" } }, "sha512-m5j0dfx5rCHfRQsSZwMOWJht8UAOkLfHfVdUgzVYMb7saZIV7AkKRkpYCa7V9TXjU9DxjhsN/uLEw0vsWde6eA=="],
 
     "rolldown": ["rolldown@1.2.16", "", { "dependencies": { "@oxc-project/types": "=0.156.0", "@rolldown/pluginutils": "^1.0.0" }, "optionalDependencies": { "@rolldown/binding-android-arm-eabi": "1.2.16", "@rolldown/binding-android-arm64": "1.2.16", "@rolldown/binding-darwin-arm64": "1.2.16", "@rolldown/binding-darwin-x64": "1.2.16", "@rolldown/binding-freebsd-x64": "1.2.16", "@rolldown/binding-linux-arm-gnueabihf": "1.2.16", "@rolldown/binding-linux-arm64-gnu": "1.2.16", "@rolldown/binding-linux-arm64-musl": "1.2.16", "@rolldown/binding-linux-ppc64-gnu": "1.2.16", "@rolldown/binding-linux-s390x-gnu": "1.2.16", "@rolldown/binding-linux-x64-gnu": "1.2.16", "@rolldown/binding-linux-x64-musl": "1.2.16", "@rolldown/binding-openharmony-arm64": "1.2.16", "@rolldown/binding-win32-arm64-msvc": "1.2.16", "@rolldown/binding-win32-x64-msvc": "1.2.16" }, "bin": { "rolldown": "./bin/cli.mjs" } }, "sha512-bWvlMpFKiTfDKfnK7FC2MPgPeWCf/Kpwsq49ApdW+FQaBZb6O6dZ4MAPbPUjp7hYQrw/RobqCzn64BRrQecGHw=="],
 

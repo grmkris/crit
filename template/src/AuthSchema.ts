@@ -1,22 +1,11 @@
 /**
- * `@yielded/auth` server schema, Drizzle table definitions, and managed persistence mapping for crit:
+ * `@yielded/auth` server contract and policy definitions for crit:
  * stateful D1 sessions + WebAuthn Passkeys (sign-in, enrollment, listing, renaming, removal).
  */
-import { Auth, Passkey, Schema as AuthSchema, Sessions } from '@yielded/auth'
-import { AuthPersistence } from '@yielded/auth-persistence-drizzle/D1'
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
-import { Effect } from 'effect'
+import { Auth, Passkey, Sessions } from '@yielded/auth'
 import { AccountClaims, AuthApi, authCsrf } from './AuthContract.ts'
 
 export { AccountClaims, authCsrf }
-
-const authAccounts = sqliteTable('auth_accounts', {
-  id: text('id').primaryKey(),
-  email: text('email').notNull(),
-  name: text('name').notNull(),
-  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
-  securityRevision: text('security_revision').notNull(),
-})
 
 export const authRequirement = Sessions.AuthenticationRequirement.make({
   alternatives: [{ factors: ['possession'], userVerified: false, phishingResistant: false, minimumCredentials: 1 }],
@@ -38,22 +27,6 @@ export const AppAuth = Auth.make(AuthApi, {
     }),
   },
   defaultStrategy: 'passkey',
-})
-
-export const AuthPersist = AuthPersistence.make(AppAuth)
-
-export const authStorage = AuthPersist.managed({
-  subjects: {
-    table: authAccounts,
-    id: 'id',
-    status: 'enabled',
-    activeValue: true,
-    securityRevision: 'securityRevision',
-    idCodec: AuthSchema.SubjectId,
-    requirements: () => Effect.succeed(authRequirement),
-    actionRequirements: () => Effect.succeed(authRequirement),
-  },
-  prefix: 'crit_auth',
 })
 
 export const sessionCookieName = (secure: boolean): string => (secure ? '__Host-crit-session' : 'crit-session')

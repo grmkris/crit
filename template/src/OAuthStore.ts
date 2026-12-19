@@ -5,7 +5,20 @@
  */
 import { OAuthServer } from '@yielded/auth'
 import { DateTime, Effect, Option, Schema } from 'effect'
-import { attempt, mustDecode } from './Http.ts'
+import { batch } from 'reylo'
+import casGrant from '../sql/oauth/cas_grant.sql'
+import consumeAssertion from '../sql/oauth/consume_assertion.sql'
+import findConsentGrant from '../sql/oauth/find_consent_grant.sql'
+import getClient from '../sql/oauth/get_client.sql'
+import getGrant from '../sql/oauth/get_grant.sql'
+import insertClient from '../sql/oauth/insert_client.sql'
+import insertGrant from '../sql/oauth/insert_grant.sql'
+import listGrants from '../sql/oauth/list_grants.sql'
+import loadGrantPolicySql from '../sql/oauth/load_grant_policy.sql'
+import revokeGrant from '../sql/oauth/revoke_grant.sql'
+import updateGrantClientName from '../sql/oauth/update_grant_client_name.sql'
+import upsertGrantPolicy from '../sql/oauth/upsert_grant_policy.sql'
+import { attempt } from './Http.ts'
 import type { McpScope, OAuthGrantView } from './Model.ts'
 import { McpScopeSchema } from './Model.ts'
 
@@ -14,137 +27,76 @@ const unavailable = () => new OAuthServer.Unavailable()
 const RecordJson = Schema.fromJsonString(OAuthServer.Record)
 const ScopeArrayJson = Schema.fromJsonString(Schema.Array(McpScopeSchema))
 
-const GrantRow = Schema.Struct({ record: Schema.String })
-const IdRow = Schema.Struct({ id: Schema.String })
-const ClientRow = Schema.Struct({
-  client_id: Schema.String,
-  name: Schema.String,
-  redirect_uris_json: Schema.String,
-  application_type: Schema.Literals(['web', 'native']),
-})
-const PolicyRow = Schema.Struct({
-  grant_id: Schema.String,
-  scopes_json: Schema.String,
-  agent_name: Schema.String,
-  client_name: Schema.String,
-})
-const FullGrantRow = Schema.Struct({
-  id: Schema.String,
-  record: Schema.String,
-  subject_id: Schema.NullOr(Schema.String),
-  client_id: Schema.String,
-  client_name: Schema.String,
-  expires_at: Schema.Int,
-  created_at: Schema.String,
-})
-
-const decodeGrants = mustDecode(Schema.decodeUnknownOption(Schema.Array(FullGrantRow)), 'oauth_grants row')
-const decodePolicy = mustDecode(Schema.decodeUnknownOption(Schema.Array(PolicyRow)), 'oauth_grant_policies row')
-const decodeIdRows = mustDecode(Schema.decodeUnknownOption(Schema.Array(IdRow)), 'oauth_grants id row')
-
 const d1Op = <A>(run: () => Promise<A>) => Effect.tryPromise({ try: run, catch: unavailable })
 
 export const oauthPersistence = (db: D1Database, onReadGrant?: (grantId: string) => void) =>
   OAuthServer.Persistence.of({
     get: (namespace, id) => {
       onReadGrant?.(id)
-      return d1Op(() =>
-        db
-          .prepare('SELECT record FROM oauth_grants WHERE namespace = ?1 AND id = ?2 LIMIT 1')
-          .bind(namespace, id)
-          .first(),
-      ).pipe(
-        Effect.flatMap((row) => {
-          if (row === null) return Effect.succeed(undefined)
-          const parsed = Schema.decodeUnknownOption(GrantRow)(row)
-          if (Option.isNone(parsed)) return Effect.fail(unavailable())
-          return Schema.decodeUnknownEffect(RecordJson)(parsed.value.record).pipe(Effect.mapError(unavailable))
-        }),
+      return d1Op(() => getGrant.run(db, { namespace, id })).pipe(
+        Effect.flatMap((row) =>
+          row === null
+            ? Effect.succeed(undefined)
+            : Schema.decodeUnknownEffect(RecordJson)(row.record).pipe(Effect.mapError(unavailable)),
+        ),
       )
     },
     insert: (namespace, id, record) =>
       Effect.gen(function* () {
-        const json = yield* Schema.encodeEffect(RecordJson)(record).pipe(Effect.mapError(unavailable))
+        const encoded = yield* Schema.encodeEffect(RecordJson)(record).pipe(Effect.mapError(unavailable))
         const nowIso = DateTime.formatIso(yield* DateTime.now)
-        const res = yield* d1Op(() =>
-          db
-            .prepare(
-              `INSERT OR IGNORE INTO oauth_grants (namespace, id, version, record, subject_id, client_id, client_name, expires_at, created_at)
-               VALUES (?1, ?2, ?3, ?4, ?5, ?6, '', ?7, ?8)`,
-            )
-            .bind(
-              namespace,
-              id,
-              record.version,
-              json,
-              record.subjectId ?? null,
-              record.authorization.clientId,
-              record.expiresAtMillis,
-              nowIso,
-            )
-            .run(),
+        const inserted = yield* d1Op(() =>
+          insertGrant.run(db, {
+            namespace,
+            id,
+            version: record.version,
+            record: encoded,
+            subject_id: record.subjectId ?? null,
+            client_id: record.authorization.clientId,
+            expires_at: record.expiresAtMillis,
+            created_at: nowIso,
+          }),
         )
-        return (res.meta.changes ?? 0) === 1
+        return inserted !== null
       }),
     compareAndSet: (namespace, id, version, record) =>
-      Effect.flatMap(Schema.encodeEffect(RecordJson)(record).pipe(Effect.mapError(unavailable)), (json) =>
+      Effect.flatMap(Schema.encodeEffect(RecordJson)(record).pipe(Effect.mapError(unavailable)), (encoded) =>
         d1Op(() =>
-          db
-            .prepare(
-              `UPDATE oauth_grants
-               SET version = ?4, record = ?5, subject_id = ?6, expires_at = ?7
-               WHERE namespace = ?1 AND id = ?2 AND version = ?3
-                 AND json_extract(record, '$.status') != 'Revoked'`,
-            )
-            .bind(namespace, id, version, record.version, json, record.subjectId ?? null, record.expiresAtMillis)
-            .run(),
+          casGrant.run(db, {
+            namespace,
+            id,
+            expected_version: version,
+            next_version: record.version,
+            record: encoded,
+            subject_id: record.subjectId ?? null,
+            expires_at: record.expiresAtMillis,
+          }),
         ),
-      ).pipe(Effect.map((res) => (res.meta.changes ?? 0) === 1)),
-    revoke: (namespace, id) =>
-      d1Op(() =>
-        db
-          .prepare(
-            `UPDATE oauth_grants
-             SET record = json_set(record, '$.status', 'Revoked')
-             WHERE namespace = ?1 AND id = ?2`,
-          )
-          .bind(namespace, id)
-          .run(),
-      ).pipe(Effect.asVoid),
+      ).pipe(Effect.map((row) => row !== null)),
+    revoke: (namespace, id) => d1Op(() => revokeGrant.run(db, { namespace, id })).pipe(Effect.asVoid),
     consumeAssertion: (namespace, receipt) =>
       d1Op(() =>
-        db
-          .prepare('INSERT OR IGNORE INTO oauth_assertions (namespace, receipt, expires_at) VALUES (?1, ?2, ?3)')
-          .bind(namespace, receipt.id, receipt.expiresAtMillis)
-          .run(),
-      ).pipe(Effect.map((res) => (res.meta.changes ?? 0) === 1)),
+        consumeAssertion.run(db, { namespace, receipt: receipt.id, expires_at: receipt.expiresAtMillis }),
+      ).pipe(Effect.map((row) => row !== null)),
   })
 
 export const registeredOAuthClients = (db: D1Database) => ({
   get: (clientId: string) =>
     !/^dcr_[0-9a-f]{32}$/u.test(clientId)
       ? Effect.succeed(undefined)
-      : d1Op(() =>
-          db
-            .prepare(
-              'SELECT client_id, name, redirect_uris_json, application_type FROM oauth_clients WHERE client_id = ?1',
-            )
-            .bind(clientId)
-            .first(),
-        ).pipe(
-          Effect.flatMap((raw) => {
-            if (raw === null) return Effect.succeed(undefined)
-            const row = Schema.decodeUnknownOption(ClientRow)(raw)
-            if (Option.isNone(row)) return Effect.fail(unavailable())
+      : d1Op(() => getClient.run(db, { client_id: clientId })).pipe(
+          Effect.flatMap((row) => {
+            if (row === null) return Effect.succeed(undefined)
             const uris = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.NonEmptyArray(Schema.String)))(
-              row.value.redirect_uris_json,
+              row.redirect_uris_json,
             )
             if (Option.isNone(uris)) return Effect.fail(unavailable())
+            const appType = row.application_type === 'web' ? ('web' as const) : ('native' as const)
             return Effect.succeed({
-              clientId: row.value.client_id,
-              name: row.value.name,
+              clientId: row.client_id,
+              name: row.name,
               redirectUris: uris.value,
-              applicationType: row.value.application_type,
+              applicationType: appType,
               grantTypes: ['authorization_code' as const, 'refresh_token' as const],
             })
           }),
@@ -162,13 +114,13 @@ export const storeRegisteredClient = Effect.fn('crit.oauth.storeClient')(functio
 ) {
   const nowMs = DateTime.toEpochMillis(yield* DateTime.now)
   yield* attempt(() =>
-    db
-      .prepare(
-        `INSERT INTO oauth_clients (client_id, name, redirect_uris_json, application_type, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5)`,
-      )
-      .bind(client.clientId, client.name, JSON.stringify(client.redirectUris), client.applicationType, nowMs)
-      .run(),
+    insertClient.run(db, {
+      client_id: client.clientId,
+      name: client.name,
+      redirect_uris_json: JSON.stringify(client.redirectUris),
+      application_type: client.applicationType,
+      created_at: nowMs,
+    }),
   )
 })
 
@@ -176,15 +128,8 @@ export const findConsentGrantIdByVersion = Effect.fn('crit.oauth.findConsentGran
   db: D1Database,
   version: string,
 ) {
-  const res = yield* attempt(() =>
-    db
-      .prepare(
-        "SELECT id FROM oauth_grants WHERE version = ?1 AND json_extract(record, '$.status') = 'Consent' LIMIT 1",
-      )
-      .bind(version)
-      .all(),
-  )
-  return (yield* decodeIdRows(res.results))[0]?.id
+  const row = yield* attempt(() => findConsentGrant.run(db, { version }))
+  return row?.id
 })
 
 export const saveGrantPolicy = Effect.fn('crit.oauth.savePolicy')(function* (
@@ -198,32 +143,22 @@ export const saveGrantPolicy = Effect.fn('crit.oauth.savePolicy')(function* (
 ) {
   const nowIso = DateTime.formatIso(yield* DateTime.now)
   yield* attempt(() =>
-    db.batch([
-      db
-        .prepare(
-          `INSERT INTO oauth_grant_policies (grant_id, scopes_json, agent_name, client_name, updated_at)
-           VALUES (?1, ?2, ?3, ?4, ?5)
-           ON CONFLICT(grant_id) DO UPDATE SET
-             scopes_json = excluded.scopes_json,
-             agent_name = excluded.agent_name,
-             client_name = excluded.client_name,
-             updated_at = excluded.updated_at`,
-        )
-        .bind(input.grantId, JSON.stringify(input.scopes), input.agentName, input.clientName, nowIso),
-      db.prepare('UPDATE oauth_grants SET client_name = ?2 WHERE id = ?1').bind(input.grantId, input.clientName),
+    batch(db, [
+      upsertGrantPolicy.bindParams({
+        grant_id: input.grantId,
+        scopes_json: JSON.stringify(input.scopes),
+        agent_name: input.agentName,
+        client_name: input.clientName,
+        updated_at: nowIso,
+      }),
+      updateGrantClientName.bindParams({ grant_id: input.grantId, client_name: input.clientName }),
     ]),
   )
 })
 
 export const loadGrantPolicy = Effect.fn('crit.oauth.loadPolicy')(function* (db: D1Database, grantId: string) {
-  const res = yield* attempt(() =>
-    db
-      .prepare('SELECT grant_id, scopes_json, agent_name, client_name FROM oauth_grant_policies WHERE grant_id = ?1')
-      .bind(grantId)
-      .all(),
-  )
-  const row = (yield* decodePolicy(res.results))[0]
-  if (row === undefined) return undefined
+  const row = yield* attempt(() => loadGrantPolicySql.run(db, { grant_id: grantId }))
+  if (row === null) return undefined
   const scopes = Schema.decodeUnknownOption(ScopeArrayJson)(row.scopes_json)
   return {
     scopes: Option.isSome(scopes) ? scopes.value : (['crit:read'] as const),
@@ -234,22 +169,7 @@ export const loadGrantPolicy = Effect.fn('crit.oauth.loadPolicy')(function* (db:
 
 export const listOAuthGrants = Effect.fn('crit.oauth.listGrants')(function* (db: D1Database) {
   const nowMs = DateTime.toEpochMillis(yield* DateTime.now)
-  const res = yield* attempt(() =>
-    db
-      .prepare(
-        `SELECT g.id, g.record, g.subject_id, g.client_id,
-                COALESCE(NULLIF(g.client_name, ''), c.name, g.client_id) AS client_name,
-                g.expires_at, g.created_at
-         FROM oauth_grants g
-         LEFT JOIN oauth_clients c ON c.client_id = g.client_id
-         WHERE json_extract(g.record, '$.status') = 'Active' AND g.expires_at > ?1
-         ORDER BY g.created_at DESC
-         LIMIT 100`,
-      )
-      .bind(nowMs)
-      .all(),
-  )
-  const rows = yield* decodeGrants(res.results)
+  const rows = yield* attempt(() => listGrants.run(db, { now_ms: nowMs }))
   const out: Array<OAuthGrantView> = []
   for (const row of rows) {
     const rec = Schema.decodeUnknownOption(RecordJson)(row.record)

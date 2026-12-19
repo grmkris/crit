@@ -8,7 +8,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 
-const app = join(import.meta.dir, '..')
+const app = join(import.meta.dirname, '..')
 const git = (...args: string[]) => spawnSync('git', args, { cwd: app, encoding: 'utf8' }).stdout.trim()
 
 export const secretFile = (path: string): string => {

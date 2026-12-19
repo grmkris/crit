@@ -4,10 +4,15 @@
  * so attribution (`codex via Kris`) is verified server-side and agents never collide on a shared MCP URL.
  */
 import { Effect, Option, Schema } from 'effect'
+import insertAgentToken from '../sql/auth/insert_agent_token.sql'
+import listAgentTokensSql from '../sql/auth/list_agent_tokens.sql'
+import readAgentTokenByHash from '../sql/auth/read_agent_token_by_hash.sql'
+import revokeAgentTokenSql from '../sql/auth/revoke_agent_token.sql'
+import touchAgentToken from '../sql/auth/touch_agent_token.sql'
 import { nameOf } from './Comments.ts'
 import { randomId, randomToken, tokenHash } from './Crypto.ts'
 import type { Env } from './Env.ts'
-import { attempt, mustDecode, refuse } from './Http.ts'
+import { attempt, refuse } from './Http.ts'
 import { AgentScope, type AgentTokenView, type McpScope } from './Model.ts'
 import { verifyOAuthBearer } from './OAuth.ts'
 import { nowIso } from './Time.ts'
@@ -25,20 +30,7 @@ export interface AgentPrincipal {
   readonly scopes: ReadonlySet<AgentScope>
 }
 
-const TokenRow = Schema.Struct({
-  id: Schema.String,
-  agent_slug: Schema.String,
-  agent_name: Schema.String,
-  owner_email: Schema.String,
-  owner_name: Schema.String,
-  scopes: Schema.String,
-  created_at: Schema.String,
-  revoked_at: Schema.NullOr(Schema.String),
-  last_used_at: Schema.NullOr(Schema.String),
-})
-type TokenRow = typeof TokenRow.Type
-
-const tokenRows = mustDecode(Schema.decodeUnknownOption(Schema.Array(TokenRow)), 'agent_tokens row')
+type TokenRow = NonNullable<Awaited<ReturnType<typeof readAgentTokenByHash.run>>>
 
 const parseScopes = (raw: string): ReadonlyArray<AgentScope> =>
   raw
@@ -59,23 +51,10 @@ const viewOfToken = (row: TokenRow, origin: string): AgentTokenView => ({
 })
 
 const tokenByHash = (db: D1Database, hash: string) =>
-  attempt(() =>
-    db
-      .prepare(
-        `SELECT id, agent_slug, agent_name, owner_email, owner_name, scopes, created_at, revoked_at, last_used_at
-         FROM agent_tokens WHERE token_hash = ?1 AND revoked_at IS NULL`,
-      )
-      .bind(hash)
-      .all(),
-  ).pipe(
-    Effect.flatMap((result) => tokenRows(result.results)),
-    Effect.map((rows) => Option.fromNullishOr(rows[0])),
-  )
+  attempt(() => readAgentTokenByHash.run(db, { token_hash: hash })).pipe(Effect.map(Option.fromNullishOr))
 
 const touchToken = (db: D1Database, id: string, now: string) =>
-  attempt(() => db.prepare('UPDATE agent_tokens SET last_used_at = ?2 WHERE id = ?1').bind(id, now).run()).pipe(
-    Effect.ignore,
-  )
+  attempt(() => touchAgentToken.run(db, { id, last_used_at: now })).pipe(Effect.ignore)
 
 const mapOAuthScopes = (scopes: ReadonlySet<McpScope>): ReadonlySet<AgentScope> => {
   const out = new Set<AgentScope>()
@@ -185,12 +164,16 @@ export const mintAgentToken = Effect.fn('crit.agentAuth.mint')(function* (
   const agentName = input.agentName.trim() || input.agentSlug
   const now = yield* nowIso
   yield* attempt(() =>
-    env.DB.prepare(
-      `INSERT INTO agent_tokens (id, agent_slug, agent_name, owner_email, owner_name, scopes, token_hash, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
-    )
-      .bind(id, input.agentSlug, agentName, ownerEmail, ownerName, scopes.join(','), hash, now)
-      .run(),
+    insertAgentToken.run(env.DB, {
+      id,
+      agent_slug: input.agentSlug,
+      agent_name: agentName,
+      owner_email: ownerEmail,
+      owner_name: ownerName,
+      scopes: scopes.join(','),
+      token_hash: hash,
+      created_at: now,
+    }),
   )
   const tokenView: AgentTokenView = {
     id,
@@ -207,21 +190,12 @@ export const mintAgentToken = Effect.fn('crit.agentAuth.mint')(function* (
 })
 
 export const listAgentTokens = Effect.fn('crit.agentAuth.list')(function* (db: D1Database, origin: string) {
-  const rows = yield* attempt(() =>
-    db
-      .prepare(
-        `SELECT id, agent_slug, agent_name, owner_email, owner_name, scopes, created_at, revoked_at, last_used_at
-         FROM agent_tokens WHERE revoked_at IS NULL ORDER BY created_at DESC LIMIT 200`,
-      )
-      .all(),
-  ).pipe(Effect.flatMap((result) => tokenRows(result.results)))
+  const rows = yield* attempt(() => listAgentTokensSql.run(db))
   return rows.map((row) => viewOfToken(row, origin))
 })
 
 export const revokeAgentToken = Effect.fn('crit.agentAuth.revoke')(function* (db: D1Database, id: string) {
   const now = yield* nowIso
-  const res = yield* attempt(() =>
-    db.prepare('UPDATE agent_tokens SET revoked_at = ?2 WHERE id = ?1 AND revoked_at IS NULL').bind(id, now).run(),
-  )
-  return res.meta.changes > 0
+  const revoked = yield* attempt(() => revokeAgentTokenSql.run(db, { id, revoked_at: now }))
+  return revoked !== null
 })

@@ -4,21 +4,21 @@
  * so external partners can open and comment on just that page without a team account.
  */
 import { DateTime, Effect, Option, Schema } from 'effect'
+import { batch } from 'reylo'
+import deletePagePassword from '../sql/auth/delete_page_password.sql'
+import readPagePassword from '../sql/auth/read_page_password.sql'
+import sweepAttempts from '../sql/auth/sweep_attempts.sql'
+import sweepCodes from '../sql/auth/sweep_codes.sql'
+import sweepPagePasswords from '../sql/auth/sweep_page_passwords.sql'
+import sweepPasskeyFlows from '../sql/auth/sweep_passkey_flows.sql'
+import sweepPending from '../sql/auth/sweep_pending.sql'
+import sweepSessions from '../sql/auth/sweep_sessions.sql'
+import upsertPagePasswordSql from '../sql/auth/upsert_page_password.sql'
+import sweepAssertions from '../sql/oauth/sweep_assertions.sql'
 import { hashPassword, makeSalt, readCookie, secretEqual, signHmacPayload, verifyHmacPayload } from './Crypto.ts'
 import { type Env, sessionDaysOf, sessionSecretOf } from './Env.ts'
 import { escapeHtml } from './Html.ts'
-import { attempt, guardHeaders, mustDecode, refuse } from './Http.ts'
-
-const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')"
-
-const PagePasswordRow = Schema.Struct({
-  page: Schema.String,
-  salt: Schema.String,
-  hash: Schema.String,
-  version: Schema.Int,
-  expires_at: Schema.NullOr(Schema.String),
-})
-const decodePasswordRows = mustDecode(Schema.decodeUnknownOption(Schema.Array(PagePasswordRow)), 'page_passwords row')
+import { attempt, guardHeaders, refuse } from './Http.ts'
 
 const PartnerCookieClaims = Schema.Struct({
   slug: Schema.String,
@@ -31,17 +31,8 @@ const decodePartnerCookie = Schema.decodeUnknownOption(PartnerCookieClaims)
 const partnerCookieName = (slug: string): string => `crit_page_${slug.replaceAll(/[^a-z0-9_-]/giu, '_')}`
 
 export const activePagePassword = Effect.fn('crit.partner.get')(function* (db: D1Database, slug: string) {
-  const result = yield* attempt(() =>
-    db
-      .prepare(
-        `SELECT page, salt, hash, version, expires_at FROM page_passwords
-         WHERE page = ?1 AND (expires_at IS NULL OR expires_at > ${NOW}) LIMIT 1`,
-      )
-      .bind(slug)
-      .all(),
-  )
-  const rows = yield* decodePasswordRows(result.results)
-  return Option.fromNullishOr(rows[0])
+  const row = yield* attempt(() => readPagePassword.run(db, { slug }))
+  return Option.fromNullishOr(row)
 })
 
 export const upsertPagePassword = Effect.fn('crit.partner.set')(function* (
@@ -53,39 +44,28 @@ export const upsertPagePassword = Effect.fn('crit.partner.set')(function* (
 ) {
   const salt = makeSalt()
   const hash = yield* attempt(() => hashPassword(salt, password))
-  const result = yield* attempt(() =>
-    db
-      .prepare(
-        `INSERT INTO page_passwords (page, salt, hash, version, expires_at, updated_at)
-         VALUES (?1, ?2, ?3, 1, ?4, ?5)
-         ON CONFLICT(page) DO UPDATE SET
-           salt = excluded.salt,
-           hash = excluded.hash,
-           version = page_passwords.version + 1,
-           expires_at = excluded.expires_at,
-           updated_at = excluded.updated_at
-         RETURNING page, salt, hash, version, expires_at`,
-      )
-      .bind(slug, salt, hash, expiresAt, now)
-      .all(),
+  const row = yield* attempt(() =>
+    upsertPagePasswordSql.run(db, { slug, salt, hash, expires_at: expiresAt, updated_at: now }),
   )
-  const row = (yield* decodePasswordRows(result.results))[0]
   return { version: row?.version ?? 1, expiresAt: row?.expires_at ?? expiresAt }
 })
 
 export const clearPagePassword = Effect.fn('crit.partner.clear')(function* (db: D1Database, slug: string) {
-  const result = yield* attempt(() => db.prepare('DELETE FROM page_passwords WHERE page = ?1').bind(slug).run())
-  return result.meta.changes > 0
+  const removed = yield* attempt(() => deletePagePassword.run(db, { slug }))
+  return removed !== null
 })
 
 export const pruneAuthTables = Effect.fn('crit.partner.prune')(function* (db: D1Database, beforeIso: string) {
   const nowMs = DateTime.toEpochMillis(yield* DateTime.now)
   yield* attempt(() =>
-    db.batch([
-      db.prepare('DELETE FROM crit_auth_codes WHERE expires_at <= ?1 OR used_at IS NOT NULL').bind(beforeIso),
-      db.prepare('DELETE FROM crit_auth_attempts WHERE window_start <= ?1').bind(beforeIso),
-      db.prepare('DELETE FROM page_passwords WHERE expires_at IS NOT NULL AND expires_at <= ?1').bind(beforeIso),
-      db.prepare('DELETE FROM oauth_assertions WHERE expires_at <= ?1').bind(nowMs),
+    batch(db, [
+      sweepCodes.bindParams({ now_iso: beforeIso }),
+      sweepAttempts.bindParams({ cutoff_iso: beforeIso }),
+      sweepPagePasswords.bindParams({ before_iso: beforeIso }),
+      sweepAssertions.bindParams({ now_ms: nowMs }),
+      sweepSessions.bindParams({ now_ms: nowMs }),
+      sweepPending.bindParams({ now_ms: nowMs }),
+      sweepPasskeyFlows.bindParams({ now_ms: nowMs }),
     ]),
   )
 })

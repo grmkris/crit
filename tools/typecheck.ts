@@ -20,7 +20,7 @@ const checkProject = async (project: string): Promise<number> => {
   if (!config.compilerOptions.plugins.some((plugin) => plugin.name === '@effect/language-service')) {
     throw new Error(`Effect diagnostics must be enabled in ${project}`)
   }
-  const child = Bun.spawn([binary, '--noEmit', '-p', tsconfigPath], {
+  const child = Bun.spawn([binary, '--noEmit', '--runExternalCode', '-p', tsconfigPath], {
     cwd: root,
     stdout: 'pipe',
     stderr: 'pipe',

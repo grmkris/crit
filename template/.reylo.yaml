@@ -1,0 +1,3 @@
+direct_url: sqlite:./.local/reylo.sqlite
+js:
+  drivers: [d1]

@@ -10,6 +10,8 @@ export default defineConfig({
     '**/dist/**',
     '**/.alchemy/**',
     '**/.wrangler/**',
+    '**/.local/**',
+    '**/reylo/**',
     '**/migrations/**',
     'references/**',
     // Built from template/client by `bun run build:client`, and the small hand-written page script beside it.

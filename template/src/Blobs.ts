@@ -2,18 +2,15 @@
  * Blob storage adapter: uses R2 (`env.BLOBS`) when bound, or falls back to 512 KiB chunked rows in D1 (`blob_chunks`)
  * so crit deploys cleanly on fresh Cloudflare Free accounts that have not enabled R2.
  */
-import { Effect, Schema } from 'effect'
+import { Effect } from 'effect'
+import deleteBlobChunks from '../sql/pages/delete_blob_chunks.sql'
+import readBlobChunks from '../sql/pages/read_blob_chunks.sql'
+import upsertBlobChunk from '../sql/pages/upsert_blob_chunk.sql'
 import { sha256Hex } from './Crypto.ts'
 import type { Env } from './Env.ts'
-import { attempt, mustDecode, refuse, type Refused, Unavailable } from './Http.ts'
+import { attempt, refuse, type Refused, Unavailable } from './Http.ts'
 
 const CHUNK_BYTES = 524_288
-
-const ChunkRow = Schema.Struct({
-  idx: Schema.Int,
-  data: Schema.Unknown,
-})
-const chunkRows = mustDecode(Schema.decodeUnknownOption(Schema.Array(ChunkRow)), 'blob_chunks row')
 
 const toUint8 = (raw: unknown): Uint8Array => {
   if (raw instanceof Uint8Array) return raw
@@ -53,12 +50,7 @@ const writeD1 = Effect.fn('crit.blobs.writeD1')(function* (
     const slice = bytes.subarray(idx * CHUNK_BYTES, (idx + 1) * CHUNK_BYTES)
     const copy = new Uint8Array(slice.byteLength)
     copy.set(slice)
-    yield* attempt(() =>
-      db
-        .prepare('INSERT OR REPLACE INTO blob_chunks (sha256, idx, data) VALUES (?1, ?2, ?3)')
-        .bind(sha, idx, copy)
-        .run(),
-    )
+    yield* attempt(() => upsertBlobChunk.run(db, { sha256: sha, idx, data: copy }))
   }
   return bytes.byteLength
 })
@@ -74,13 +66,7 @@ const readD1Range = Effect.fn('crit.blobs.readD1')(function* (
   const startIdx = range === undefined ? 0 : Math.floor(range.offset / CHUNK_BYTES)
   const endIdx =
     range === undefined ? 1_000_000 : Math.floor((range.offset + Math.max(0, range.length - 1)) / CHUNK_BYTES)
-  const result = yield* attempt(() =>
-    db
-      .prepare('SELECT idx, data FROM blob_chunks WHERE sha256 = ?1 AND idx BETWEEN ?2 AND ?3 ORDER BY idx')
-      .bind(sha, startIdx, endIdx)
-      .all(),
-  )
-  const rows = yield* chunkRows(result.results)
+  const rows = yield* attempt(() => readBlobChunks.run(db, { sha256: sha, start_idx: startIdx, end_idx: endIdx }))
   if (rows.length === 0) return undefined
   const chunks = rows.map((row) => toUint8(row.data))
   const totalLen = chunks.reduce((sum, c) => sum + c.byteLength, 0)
@@ -123,9 +109,5 @@ export const dropBlobKeys = (env: Env, shas: ReadonlyArray<string>) => {
   const blobs = env.BLOBS
   return blobs !== undefined
     ? attempt(() => blobs.delete(shas.map((sha) => `blobs/${sha}`)))
-    : attempt(() =>
-        env.DB.prepare('DELETE FROM blob_chunks WHERE sha256 IN (SELECT value FROM json_each(?1))')
-          .bind(JSON.stringify(shas))
-          .run(),
-      )
+    : attempt(() => deleteBlobChunks.run(env.DB, { shas_json: JSON.stringify(shas) }))
 }

@@ -4,10 +4,13 @@
  * and MCP (`page_state_read`).
  */
 import { Effect, Option, Schema } from 'effect'
+import deletePageState from '../sql/pages/delete_page_state.sql'
+import listPageState from '../sql/pages/list_page_state.sql'
+import upsertPageState from '../sql/pages/upsert_page_state.sql'
 import { type AgentPrincipal, requireScope } from './AgentAuth.ts'
 import { formatActor } from './Board.ts'
 import type { Env } from './Env.ts'
-import { attempt, bodyOf, guardHeaders, json, mustDecode, refuse } from './Http.ts'
+import { attempt, bodyOf, guardHeaders, json, refuse } from './Http.ts'
 import { pageOf } from './Store.ts'
 import { nowIso } from './Time.ts'
 
@@ -17,15 +20,7 @@ const StatePutRequest = Schema.Struct({
   value: Schema.Unknown,
 })
 
-const StateRow = Schema.Struct({
-  state_key: Schema.String,
-  value_json: Schema.String,
-  updated_by: Schema.String,
-  updated_at: Schema.String,
-})
-
 const decodePut = Schema.decodeUnknownOption(StatePutRequest)
-const decodeRows = mustDecode(Schema.decodeUnknownOption(Schema.Array(StateRow)), 'page_state rows')
 
 const MAX_VALUE_BYTES = 256 * 1024
 const encoder = new TextEncoder()
@@ -48,13 +43,7 @@ const parseStoredJson = (raw: string): unknown => {
 }
 
 const stateEntriesOf = Effect.fn('crit.state.list')(function* (db: Env['DB'], slug: string) {
-  const result = yield* attempt(() =>
-    db
-      .prepare('SELECT state_key, value_json, updated_by, updated_at FROM page_state WHERE slug = ? ORDER BY state_key')
-      .bind(slug)
-      .all(),
-  )
-  const rows = yield* decodeRows(result.results)
+  const rows = yield* attempt(() => listPageState.run(db, { slug }))
   const entries: Record<string, PageStateEntry> = {}
   for (const row of rows) {
     entries[row.state_key] = {
@@ -83,17 +72,13 @@ const putStateEntry = Effect.fn('crit.state.put')(function* (
     return yield* refuse(413, 'state_value_too_large', `State value exceeds ${MAX_VALUE_BYTES} bytes.`)
   }
   yield* attempt(() =>
-    db
-      .prepare(
-        `INSERT INTO page_state (slug, state_key, value_json, updated_by, updated_at)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(slug, state_key) DO UPDATE SET
-           value_json = excluded.value_json,
-           updated_by = excluded.updated_by,
-           updated_at = excluded.updated_at`,
-      )
-      .bind(input.slug, input.key, serialized, input.updatedBy, input.updatedAt)
-      .run(),
+    upsertPageState.run(db, {
+      slug: input.slug,
+      state_key: input.key,
+      value_json: serialized,
+      updated_by: input.updatedBy,
+      updated_at: input.updatedAt,
+    }),
   )
   return {
     slug: input.slug,
@@ -105,7 +90,7 @@ const putStateEntry = Effect.fn('crit.state.put')(function* (
 })
 
 const deleteStateEntry = Effect.fn('crit.state.delete')(function* (db: Env['DB'], slug: string, key: string) {
-  yield* attempt(() => db.prepare('DELETE FROM page_state WHERE slug = ? AND state_key = ?').bind(slug, key).run())
+  yield* attempt(() => deletePageState.run(db, { slug, state_key: key }))
 })
 
 /** Extracts the suffix after `_crit/state` (`''` for root, `'key'` for `/_crit/state/key`), or `undefined`. */

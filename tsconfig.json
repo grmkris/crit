@@ -54,7 +54,6 @@
           "unknownRuleName": "error"
         },
         "allowedUnstableApis": [
-          "@effect/platform-bun",
           "@effect/platform-node",
           "@effect/vitest",
           "effect/http",

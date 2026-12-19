@@ -2,7 +2,7 @@
  * The comments part of the journey (Journey.native.test.ts): a member signed in, a guest by a share link, a guest on
  * the public page, and an agent with the publish token, all on one page.
  */
-import { expect } from 'bun:test'
+import { expect } from 'vitest'
 import { Schema } from 'effect'
 import { call, type Instance, read } from '../scripts/client.ts'
 import { CommentView, guestPostsPerWindow, Reader, ThreadsResponse } from '../src/CommentModel.ts'

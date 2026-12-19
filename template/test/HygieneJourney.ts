@@ -3,16 +3,17 @@
  * whose clean-up takes an unused file at once: keep, link expiry, version pruning, the sweep, and the guards the
  * Worker applies whatever the caller checked.
  */
-import { expect } from 'bun:test'
+import { spawnSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { Schema } from 'effect'
+import { expect } from 'vitest'
 import { call, type Instance } from '../scripts/client.ts'
 import type { PageFile } from '../scripts/guards.ts'
-import { pageFilesOf } from '../scripts/pagefiles.ts'
 import { commit, manifestOf, publish } from '../scripts/publisher.ts'
-import { randomToken } from '../src/Crypto.ts'
+import { decodeBase64Bytes, randomToken } from '../src/Crypto.ts'
 import { refusal, status } from './Calls.ts'
 import { KeepResponse, LinkResponse, PagesResponse, PlanResponse, SweepResponse } from '../src/Model.ts'
 
@@ -110,6 +111,31 @@ const guarding = async (to: Instance) => {
   )
 }
 
+const RenderedPageFiles = Schema.fromJsonString(
+  Schema.Array(Schema.Struct({ path: Schema.String, contentType: Schema.String, base64: Schema.String })),
+)
+
+/** Renders a Markdown file with Bun's real parser in a subprocess (Vitest runs under Node). */
+const bunPageFiles = (target: string, today: string): ReadonlyArray<PageFile> => {
+  const appDir = fileURLToPath(new URL('..', import.meta.url))
+  const script = `
+    import { pageFilesOf } from './scripts/pagefiles.ts'
+    const files = pageFilesOf(process.argv[1], { today: process.argv[2] })
+    console.log(JSON.stringify(files.map((f) => ({
+      path: f.path,
+      contentType: f.contentType,
+      base64: Buffer.from(f.bytes).toString('base64'),
+    }))))
+  `
+  const run = spawnSync('bun', ['-e', script, target, today], { cwd: appDir, encoding: 'utf8' })
+  if (run.status !== 0) throw new Error(`bun pageFilesOf failed (${run.status}): ${run.stderr}`)
+  return Schema.decodeUnknownSync(RenderedPageFiles)(run.stdout).map((entry) => ({
+    path: entry.path,
+    contentType: entry.contentType,
+    bytes: decodeBase64Bytes(entry.base64) ?? new Uint8Array(0),
+  }))
+}
+
 /** A Markdown file published as a page, by Bun's own parser: marked blocks, a drawn diagram and its picture. */
 const rendering = async (to: Instance) => {
   const folder = mkdtempSync(path.join(tmpdir(), 'crit-journey-'))
@@ -119,7 +145,7 @@ const rendering = async (to: Instance) => {
     path.join(folder, 'plan.md'),
     `# The plan\n\nWhat we do next. ![a shot](shot.png)\n\n${fence}mermaid\nflowchart LR\n  A --> B\n${fence}\n`,
   )
-  const files = pageFilesOf(path.join(folder, 'plan.md'), { today: '2026-11-13' })
+  const files = bunPageFiles(path.join(folder, 'plan.md'), '2026-11-13')
   expect(files.map((file) => file.path)).toEqual(['index.html', 'shot.png'])
   const made = await publish(to, 'plan', files)
   expect(made.page).toMatchObject({ title: 'The plan', description: 'What we do next.', date: '2026-11-13' })

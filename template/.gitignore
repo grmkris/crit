@@ -2,6 +2,7 @@ node_modules
 dist
 .alchemy
 .local
+reylo
 pages/*
 !pages/_template
 !pages/_template.src

@@ -4,11 +4,12 @@
  * - Optional R2 bucket (`<name>-blobs`, retained on teardown unless `storage: 'd1'`)
  * - Cloudflare Email Sending binding (`SEND_EMAIL`) when `access.kind === 'yielded'`
  * - `@yielded/auth` stateful D1 sessions (WebAuthn Passkeys + 6-digit Email OTP) & OAuth 2.1 MCP server
- * - One Worker (`src/Worker.ts`) with Vite static `@effect/ui` SPA assets (`web/dist`, `runWorkerFirst: true`)
+ * - One Worker (`src/Worker.ts`) bundled via `reylo-source.ts` with Vite static `@effect/ui` SPA assets (`web/dist`)
  */
 import * as Cloudflare from '@alchemy.run/cloudflare'
 import { retain } from 'alchemy/RemovalPolicy'
 import { Config, Effect, Option } from 'effect'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { SiteConfig } from './crit.config.ts'
@@ -19,6 +20,12 @@ const fromHere = (relative: string): string =>
   path.relative(process.cwd(), fileURLToPath(new URL(relative, import.meta.url)))
 
 const compatibility = { date: '2026-12-03' }
+
+const readSpaIndexHtml = (skipAssets: boolean): string | undefined => {
+  if (skipAssets) return undefined
+  const indexPath = fileURLToPath(new URL('./web/dist/index.html', import.meta.url))
+  return existsSync(indexPath) ? readFileSync(indexPath, 'utf8') : undefined
+}
 
 export interface DevOptions {
   /** Tests only: how long the clean-up leaves an unused file alone (24 hours when deployed). */
@@ -59,23 +66,29 @@ export const resources = (site: SiteConfig, dev: DevOptions = {}) =>
         ? undefined
         : yield* Cloudflare.R2.Bucket('Blobs', { name: `${site.name}-blobs` }).pipe(retain())
     const authEnv = yield* authEnvFor(site, team)
+    const spaIndexHtml = readSpaIndexHtml(dev.skipAssets === true)
     const assetsConfig =
       dev.skipAssets === true
         ? {}
         : {
             assets: {
               directory: fromHere('./web/dist'),
-              runWorkerFirst: true,
+              runWorkerFirst: ['/*', '!/_crit/assets/*'],
             },
           }
     const worker = yield* Cloudflare.Worker('Site', {
       name: site.name,
-      main: fromHere('./src/Worker.ts'),
+      source: {
+        provider: new URL('./reylo-source.ts', import.meta.url).href,
+        devMode: 'bundle' as const,
+        options: { main: fromHere('./src/Worker.ts') },
+      },
       compatibility,
       ...assetsConfig,
       env: {
         DB: database,
         ...(blobs === undefined ? {} : { BLOBS: blobs }),
+        ...(spaIndexHtml === undefined ? {} : { SPA_INDEX_HTML: spaIndexHtml }),
         TITLE: site.title,
         LEAD: site.lead,
         OUTSIDERS: site.outsiders,

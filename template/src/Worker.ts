@@ -78,7 +78,18 @@ const published = Effect.fn('crit.public')(function* (request: Request, env: Env
   return yield* visitorPage(request, env, url, view, address, `/p/${view.slug}/`, `public:${view.slug}`)
 })
 
-/** Serves the `@effect/ui` SPA shell (with page/site title injected), falling back to SSR indexPage when ASSETS is absent. */
+const renderSpaIndexHtml = (rawHtml: string, title: string, method: string, baseHeaders?: HeadersInit): Response => {
+  const headers = new Headers(baseHeaders)
+  for (const [k, v] of Object.entries(guardHeaders)) headers.set(k, v)
+  headers.set('content-type', 'text/html; charset=utf-8')
+  headers.set('referrer-policy', 'same-origin')
+  headers.set('cache-control', 'no-store')
+  if (method === 'HEAD') return new Response(null, { status: 200, headers })
+  const html = rawHtml.replace('<title>crit</title>', `<title>${escapeHtml(title)}</title>`)
+  return new Response(html, { status: 200, headers })
+}
+
+/** Serves the `@effect/ui` SPA shell (with page/site title injected), falling back to SSR indexPage when SPA assets are absent. */
 const serveSpaShell = Effect.fn('crit.spa.shell')(function* (
   request: Request,
   env: Env,
@@ -86,22 +97,17 @@ const serveSpaShell = Effect.fn('crit.spa.shell')(function* (
   titleOverride?: string,
 ) {
   if (!reading(request)) return text('Method not allowed.', 405)
+  const title = titleOverride ?? env.TITLE
   if (env.ASSETS !== undefined) {
     const indexReq = new Request(new URL('/index.html', url.origin), { method: request.method })
     const res = yield* attempt(() => env.ASSETS?.fetch(indexReq) ?? Promise.resolve(notFound()))
     if (res.status === 200) {
-      const headers = new Headers(res.headers)
-      for (const [k, v] of Object.entries(guardHeaders)) headers.set(k, v)
-      headers.set('referrer-policy', 'same-origin')
-      headers.set('cache-control', 'no-store')
-      if (request.method === 'HEAD') return new Response(null, { status: 200, headers })
-      const title = titleOverride ?? env.TITLE
-      const html = (yield* attempt(() => res.text())).replace(
-        '<title>crit</title>',
-        `<title>${escapeHtml(title)}</title>`,
-      )
-      return new Response(html, { status: 200, headers })
+      const raw = request.method === 'HEAD' ? '' : yield* attempt(() => res.text())
+      return renderSpaIndexHtml(raw, title, request.method, res.headers)
     }
+  }
+  if (env.SPA_INDEX_HTML !== undefined) {
+    return renderSpaIndexHtml(env.SPA_INDEX_HTML, title, request.method)
   }
   const pages = (yield* listedPages(env.DB, false)).map(viewOf)
   return indexPage(env.TITLE, env.LEAD, pages, {

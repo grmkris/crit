@@ -9,6 +9,8 @@ export default defineConfig({
     '**/dist/**',
     '**/.alchemy/**',
     '**/.wrangler/**',
+    '**/.local/**',
+    '**/reylo/**',
     '**/migrations/**',
     'docs/**',
     'template/src/lib/comments.js',

@@ -4,6 +4,6 @@
   "minTokens": 50,
   "format": ["typescript"],
   "path": ["template", "examples", "tools"],
-  "ignore": ["**/node_modules/**", "**/dist/**", "**/.alchemy/**", "template/pages/**"],
+  "ignore": ["**/node_modules/**", "**/dist/**", "**/.alchemy/**", "**/.local/**", "**/reylo/**", "template/pages/**"],
   "reporters": ["console"]
 }

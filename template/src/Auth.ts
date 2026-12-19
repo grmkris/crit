@@ -4,28 +4,30 @@
  * - 6-digit Email OTP verification issuing genuine `@yielded/auth` stateful sessions
  * - WebAuthn Passkeys (sign-in + enrollment + management) via `@yielded/auth-simplewebauthn/Server`
  */
-import * as D1Client from '@effect/sql-d1/D1Client'
 import { Auth, Http, Passkey, Schema as AuthSchema, Sessions } from '@yielded/auth'
 import * as WebCrypto from '@yielded/auth/WebCrypto'
-import { databaseLayer } from '@yielded/auth-persistence-drizzle/D1'
 import * as SimpleWebAuthnServer from '@yielded/auth-simplewebauthn/Server'
 import { DateTime, Effect, Layer, Option, Redacted, Schema } from 'effect'
 import * as HttpRouter from 'effect/http/HttpRouter'
 import * as HttpServer from 'effect/http/HttpServer'
-import {
-  AccountClaims,
-  AppAuth,
-  AuthPersist,
-  authCsrf,
-  authRequirement,
-  authStorage,
-  sessionConfig,
-  sessionCookieName,
-} from './AuthSchema.ts'
+import { batch } from 'reylo'
+import deleteSessionById from '../sql/auth/delete_session_by_id.sql'
+import incAttempt from '../sql/auth/inc_attempt.sql'
+import insertCode from '../sql/auth/insert_code.sql'
+import markCodeUsed from '../sql/auth/mark_code_used.sql'
+import markEmailCodesUsed from '../sql/auth/mark_email_codes_used.sql'
+import readAccount from '../sql/auth/read_account.sql'
+import readActiveCode from '../sql/auth/read_active_code.sql'
+import readAttempt from '../sql/auth/read_attempt.sql'
+import resetAttempt from '../sql/auth/reset_attempt.sql'
+import upsertAccount from '../sql/auth/upsert_account.sql'
+import upsertCredential from '../sql/auth/upsert_credential.sql'
+import { makeAuthPersistenceLayer } from './AuthPersistence.ts'
+import { AccountClaims, AppAuth, authCsrf, authRequirement, sessionConfig, sessionCookieName } from './AuthSchema.ts'
 import { nameOf } from './Comments.ts'
 import { deriveKeyBase64Url, randomCode6, randomId, readCookie, sha256Hex } from './Crypto.ts'
 import { type Env, hasTeam, sessionDaysOf, sessionSecretOf, teamEmailsOf } from './Env.ts'
-import { attempt, bodyOf, guardHeaders, json, mustDecode, notFound, refuse, Unavailable } from './Http.ts'
+import { attempt, bodyOf, guardHeaders, json, notFound, refuse, Unavailable } from './Http.ts'
 
 export interface HumanSession {
   readonly subjectId: string
@@ -35,12 +37,6 @@ export interface HumanSession {
 
 const EmailRequestBody = Schema.Struct({ email: Schema.String })
 const EmailVerifyBody = Schema.Struct({ email: Schema.String, code: Schema.String })
-const CodeRow = Schema.Struct({ id: Schema.String, code_hash: Schema.String, expires_at: Schema.String })
-const AttemptRow = Schema.Struct({ failures: Schema.Int, window_start: Schema.String })
-const AccountRow = Schema.Struct({ id: Schema.String, email: Schema.String, name: Schema.String, enabled: Schema.Int })
-
-const decodeCodeRows = mustDecode(Schema.decodeUnknownOption(Schema.Array(CodeRow)), 'crit_auth_codes row')
-const decodeAttemptRows = mustDecode(Schema.decodeUnknownOption(Schema.Array(AttemptRow)), 'crit_auth_attempts row')
 
 const isLoopbackHost = (hostname: string): boolean =>
   hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1' || hostname === '[::1]'
@@ -66,18 +62,10 @@ const ensureAuthAccounts = Effect.fn('crit.auth.ensureAccounts')(function* (env:
   const emails = teamEmailsOf(env)
   if (emails.length === 0) return
   const stmts = emails.flatMap((email) => [
-    env.DB.prepare(
-      `INSERT INTO auth_accounts (id, email, name, enabled, security_revision)
-       VALUES (?1, ?2, ?3, 1, 'rev-1')
-       ON CONFLICT(id) DO UPDATE SET name = excluded.name, enabled = 1`,
-    ).bind(email, email, nameOf(env, email)),
-    env.DB.prepare(
-      `INSERT INTO crit_auth_credentials (credential_id, subject_id, revision, active)
-       VALUES (?1, ?2, 'rev-1', 1)
-       ON CONFLICT(credential_id) DO UPDATE SET active = 1`,
-    ).bind(`email-otp:${email}`, email),
+    upsertAccount.bindParams({ id: email, email, name: nameOf(env, email) }),
+    upsertCredential.bindParams({ credential_id: `email-otp:${email}`, subject_id: email }),
   ])
-  yield* attempt(() => env.DB.batch(stmts))
+  yield* attempt(() => batch(env.DB, stmts))
 })
 
 const makePasskeyClaimsLayer = (db: D1Database) =>
@@ -86,14 +74,11 @@ const makePasskeyClaimsLayer = (db: D1Database) =>
     AppAuth.strategies.passkey.SessionClaims.of({
       resolve: ({ subjectId }) =>
         Effect.tryPromise({
-          try: () =>
-            db.prepare('SELECT id, email, name, enabled FROM auth_accounts WHERE id = ?1').bind(subjectId).all(),
+          try: () => readAccount.run(db, { id: subjectId }),
           catch: () => Passkey.PasskeyUnavailable.make({}),
         }).pipe(
-          Effect.flatMap((res) => {
-            const row = Schema.decodeUnknownOption(Schema.Array(AccountRow))(res.results)
-            const acc = Option.isSome(row) ? row.value[0] : undefined
-            if (acc === undefined || acc.enabled !== 1) return Effect.fail(Passkey.PasskeyUnavailable.make({}))
+          Effect.flatMap((acc) => {
+            if (acc === null || acc.enabled !== 1) return Effect.fail(Passkey.PasskeyUnavailable.make({}))
             return Schema.decodeUnknownEffect(AccountClaims)({ email: acc.email, name: acc.name }).pipe(
               Effect.mapError(() => Passkey.PasskeyUnavailable.make({})),
             )
@@ -150,17 +135,6 @@ const buildAuthRuntime = (env: Env, url: URL) =>
     const reqKey = yield* attempt(() => deriveKeyBase64Url(secret, 'request-binding'))
     const authSecret = Redacted.make(yield* attempt(() => deriveKeyBase64Url(secret, 'auth-secret')))
     const secure = isSecureOrigin(url)
-    // @effect-diagnostics-next-line unstableApiUsage:off -- pinned Effect D1 adapter at the Worker persistence boundary.
-    const sql = D1Client.layer({
-      // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- @cloudflare/workers-types declares D1Database separately in ambient index.d.ts and module index.ts.
-      db: env.DB,
-    })
-    const database = databaseLayer.pipe(Layer.provide(sql))
-    const persistence = AuthPersist.layer.pipe(
-      Layer.provide(AuthPersist.Config.layer(authStorage)),
-      Layer.provide(database),
-      Layer.provide(sql),
-    )
     const http = Http.make(AppAuth, {
       origin: url.origin,
       cookie: { name: sessionCookieName(secure), secure, sameSite: 'lax' },
@@ -184,6 +158,7 @@ const buildAuthRuntime = (env: Env, url: URL) =>
       WebCrypto.layer,
       Auth.AuthConfig.layer({ secret: authSecret }),
     )
+    const persistence = makeAuthPersistenceLayer(env.DB).pipe(Layer.provide(WebCrypto.layer))
     const sessionLayer = AppAuth.sessions.layer(sessionConfig.policy(AppAuth.sessions.moduleId))
     const dependencies = http.layer.pipe(
       Layer.provideMerge(AppAuth.layer),
@@ -233,26 +208,13 @@ const checkRateLimit = Effect.fn('crit.auth.rateLimit')(function* (
   const now = yield* DateTime.now
   const nowIso = DateTime.formatIso(now)
   const cutoffIso = DateTime.formatIso(DateTime.subtract(now, { minutes: windowMinutes }))
-  const res = yield* attempt(() =>
-    db.prepare('SELECT failures, window_start FROM crit_auth_attempts WHERE bucket = ?1 LIMIT 1').bind(bucket).all(),
-  )
-  const row = (yield* decodeAttemptRows(res.results))[0]
-  if (row !== undefined && row.window_start >= cutoffIso) {
+  const row = yield* attempt(() => readAttempt.run(db, { bucket }))
+  if (row !== null && row.window_start >= cutoffIso) {
     if (row.failures >= maxAttempts) return yield* refuse(429, 'rate_limited')
-    yield* attempt(() =>
-      db.prepare('UPDATE crit_auth_attempts SET failures = failures + 1 WHERE bucket = ?1').bind(bucket).run(),
-    )
+    yield* attempt(() => incAttempt.run(db, { bucket }))
     return
   }
-  yield* attempt(() =>
-    db
-      .prepare(
-        `INSERT INTO crit_auth_attempts (bucket, failures, window_start) VALUES (?1, 1, ?2)
-         ON CONFLICT(bucket) DO UPDATE SET failures = 1, window_start = excluded.window_start`,
-      )
-      .bind(bucket, nowIso)
-      .run(),
-  )
+  yield* attempt(() => resetAttempt.run(db, { bucket, window_start: nowIso }))
 })
 
 const makeSessionCookie = (name: string, value: string, maxAgeSeconds: number, secure: boolean): string => {
@@ -325,11 +287,7 @@ const handleEmailRequest = Effect.fn('crit.auth.emailRequest')(function* (reques
   const nowIso = DateTime.formatIso(now)
   const expiresAt = DateTime.formatIso(DateTime.add(now, { minutes: 10 }))
   yield* attempt(() =>
-    env.DB.prepare(
-      'INSERT INTO crit_auth_codes (id, email, code_hash, expires_at, used_at, created_at) VALUES (?1, ?2, ?3, ?4, NULL, ?5)',
-    )
-      .bind(randomId(), email, codeHash, expiresAt, nowIso)
-      .run(),
+    insertCode.run(env.DB, { id: randomId(), email, code_hash: codeHash, expires_at: expiresAt, created_at: nowIso }),
   )
   const sender = env.SEND_EMAIL
   const from = env.AUTH_EMAIL_FROM ?? ''
@@ -362,28 +320,11 @@ const handleEmailVerify = Effect.fn('crit.auth.emailVerify')(function* (request:
   if (!teamEmailsOf(env).includes(email)) return yield* refuse(401, 'invalid_code')
   const nowIso = DateTime.formatIso(yield* DateTime.now)
   const codeHash = yield* attempt(() => sha256Hex(`otp:${email}:${code}`))
-  const res = yield* attempt(() =>
-    env.DB.prepare(
-      `SELECT id, code_hash, expires_at FROM crit_auth_codes
-       WHERE email = ?1 AND code_hash = ?2 AND used_at IS NULL AND expires_at > ?3
-       ORDER BY expires_at DESC LIMIT 1`,
-    )
-      .bind(email, codeHash, nowIso)
-      .all(),
-  )
-  const row = (yield* decodeCodeRows(res.results))[0]
-  if (row === undefined) return yield* refuse(401, 'invalid_code')
-  const mark = yield* attempt(() =>
-    env.DB.prepare('UPDATE crit_auth_codes SET used_at = ?2 WHERE id = ?1 AND used_at IS NULL')
-      .bind(row.id, nowIso)
-      .run(),
-  )
-  if ((mark.meta.changes ?? 0) !== 1) return yield* refuse(401, 'invalid_code')
-  yield* attempt(() =>
-    env.DB.prepare('UPDATE crit_auth_codes SET used_at = ?2 WHERE email = ?1 AND used_at IS NULL')
-      .bind(email, nowIso)
-      .run(),
-  )
+  const row = yield* attempt(() => readActiveCode.run(env.DB, { email, code_hash: codeHash, now_iso: nowIso }))
+  if (row === null) return yield* refuse(401, 'invalid_code')
+  const marked = yield* attempt(() => markCodeUsed.run(env.DB, { id: row.id, used_at: nowIso }))
+  if (marked === null) return yield* refuse(401, 'invalid_code')
+  yield* attempt(() => markEmailCodesUsed.run(env.DB, { email, used_at: nowIso }))
   yield* ensureAuthAccounts(env)
   const url = new URL(request.url)
   const name = nameOf(env, email)
@@ -408,9 +349,7 @@ const handleLogout = Effect.fn('crit.auth.logout')(function* (request: Request, 
         const api = yield* Effect.provide(AppAuth, ctx)
         const verified = yield* api.verifySession(Redacted.make(raw)).pipe(Effect.option)
         if (Option.isSome(verified)) {
-          yield* attempt(() =>
-            env.DB.prepare('DELETE FROM crit_auth_sessions WHERE session_id = ?1').bind(verified.value.sessionId).run(),
-          )
+          yield* attempt(() => deleteSessionById.run(env.DB, { session_id: verified.value.sessionId }))
         }
       }),
     ).pipe(Effect.ignore)

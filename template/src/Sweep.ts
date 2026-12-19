@@ -6,10 +6,17 @@
  *    publish between its plan and its commit never loses a file it was told is there.
  * Each run does a bounded amount, so it fits a Worker's limits; what is left waits for the next run.
  */
-import { Effect, Schema } from 'effect'
+import { Effect } from 'effect'
+import { batch } from 'reylo'
+import deleteBlobs from '../sql/pages/delete_blobs.sql'
+import deleteExpiredVersions from '../sql/pages/delete_expired_versions.sql'
+import expirePagesSql from '../sql/pages/expire_pages.sql'
+import listUnusedBlobs from '../sql/pages/list_unused_blobs.sql'
+import pruneOldVersions from '../sql/pages/prune_old_versions.sql'
+import revokeExpiredLinks from '../sql/pages/revoke_expired_links.sql'
 import { dropBlobKeys } from './Blobs.ts'
 import type { Env } from './Env.ts'
-import { attempt, mustDecode } from './Http.ts'
+import { attempt } from './Http.ts'
 import { pruneAuthTables } from './PartnerAuth.ts'
 import { KEPT_VERSIONS } from './Store.ts'
 import { amountOf, hoursAgo, nowIso } from './Time.ts'
@@ -17,61 +24,29 @@ import { amountOf, hoursAgo, nowIso } from './Time.ts'
 const BATCH = 500
 const BATCHES_PER_RUN = 4
 
-const ShaRow = Schema.Struct({ sha256: Schema.String })
-const shaRows = mustDecode(Schema.decodeUnknownOption(Schema.Array(ShaRow)), 'blob row')
-
-const EXPIRED = 'SELECT slug FROM pages WHERE removed_at IS NULL AND expires_at IS NOT NULL AND expires_at <= ?1'
-
 const expirePages = (db: D1Database, now: string) =>
   attempt(() =>
-    db.batch([
-      db.prepare(`UPDATE links SET revoked_at = ?1 WHERE revoked_at IS NULL AND page IN (${EXPIRED})`).bind(now),
-      db.prepare(`DELETE FROM versions WHERE page IN (${EXPIRED})`).bind(now),
-      db
-        .prepare(
-          `UPDATE pages SET removed_at = ?1, updated_at = ?1
-           WHERE removed_at IS NULL AND expires_at IS NOT NULL AND expires_at <= ?1`,
-        )
-        .bind(now),
-      db
-        .prepare(
-          `DELETE FROM versions
-           WHERE number <= (SELECT head_version FROM pages WHERE pages.slug = versions.page) - ?1`,
-        )
-        .bind(KEPT_VERSIONS),
+    batch(db, [
+      revokeExpiredLinks.bindParams({ now }),
+      deleteExpiredVersions.bindParams({ now }),
+      expirePagesSql.bindParams({ now }),
+      pruneOldVersions.bindParams({ kept_versions: KEPT_VERSIONS }),
     ]),
-  ).pipe(Effect.map((results) => results[2]?.meta.changes ?? 0))
+  ).pipe(Effect.map(([, , expired]) => expired.length))
 
 /** Files unused since `before` that no version's manifest names. */
 const unusedBlobs = (db: D1Database, before: string) =>
-  attempt(() =>
-    db
-      .prepare(
-        `SELECT sha256 FROM blobs
-         WHERE COALESCE(seen_at, created_at) <= ?1
-           AND sha256 NOT IN (
-             SELECT json_extract(file.value, '$.sha256') FROM versions, json_each(versions.manifest) AS file
-           )
-         LIMIT ?2`,
-      )
-      .bind(before, BATCH)
-      .all(),
-  ).pipe(
-    Effect.flatMap((result) => shaRows(result.results)),
+  attempt(() => listUnusedBlobs.run(db, { before, limit: BATCH })).pipe(
     Effect.map((rows) => rows.map((row) => row.sha256)),
   )
 
 const dropBlobs = Effect.fn('crit.sweep.blobs')(function* (env: Env, before: string) {
   let dropped = 0
-  for (let batch = 0; batch < BATCHES_PER_RUN; batch++) {
+  for (let i = 0; i < BATCHES_PER_RUN; i++) {
     const unused = yield* unusedBlobs(env.DB, before)
     if (unused.length === 0) break
     yield* dropBlobKeys(env, unused)
-    yield* attempt(() =>
-      env.DB.prepare('DELETE FROM blobs WHERE sha256 IN (SELECT value FROM json_each(?1))')
-        .bind(JSON.stringify(unused))
-        .run(),
-    )
+    yield* attempt(() => deleteBlobs.run(env.DB, { shas_json: JSON.stringify(unused) }))
     dropped += unused.length
     if (unused.length < BATCH) break
   }

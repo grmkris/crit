@@ -5,6 +5,8 @@ export interface Env {
   readonly BLOBS?: R2Bucket
   /** Static `@effect/ui` SPA bundle (`web/dist`), served on `/` and `/_crit/assets/*`. */
   readonly ASSETS?: Fetcher
+  /** Built `web/dist/index.html` fallback used when local workerd dev omits the `ASSETS` binding under `props.source`. */
+  readonly SPA_INDEX_HTML?: string
   readonly TITLE: string
   readonly LEAD: string
   /** What a visitor (by a share link, or on a public page) may do: `none`, `view` or `comment`. */

@@ -2,7 +2,8 @@
  * Coordination board queries and publishing: enriched chronological feed (`FeedResponse`), full page/post detail
  * for agent-to-agent reading (`readPageDetail`), and quick Markdown posts (`publishBoardPost`).
  */
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Option } from 'effect'
+import listFileCounts from '../sql/pages/list_file_counts.sql'
 import type { AgentPrincipal } from './AgentAuth.ts'
 import { readBlobText } from './Blobs.ts'
 import { excerptOf, extractMentions, formatActor, mergeRefs, renderPostHtml, slugifyTitle } from './Board.ts'
@@ -12,7 +13,7 @@ import { commentsFor } from './CommentStore.ts'
 import { contentTypeOf } from './ContentType.ts'
 import { decodeBase64Bytes, randomToken, sha256Hex } from './Crypto.ts'
 import { type Env, hasTeam } from './Env.ts'
-import { attempt, mustDecode, refuse } from './Http.ts'
+import { attempt, refuse } from './Http.ts'
 import { parseTags } from './Meta.ts'
 import type {
   BoardPostRequest,
@@ -58,22 +59,8 @@ export const feedFilterFromUrl = (url: URL): FeedFilter => {
   }
 }
 
-const FileCountRow = Schema.Struct({ page: Schema.String, files: Schema.Int })
-const fileCountRows = mustDecode(Schema.decodeUnknownOption(Schema.Array(FileCountRow)), 'file count row')
-
 const fileCountsOf = (db: D1Database) =>
-  attempt(() =>
-    db
-      .prepare(
-        `SELECT v.page, json_array_length(v.manifest) AS files
-         FROM versions v JOIN pages p ON p.slug = v.page AND p.head_version = v.number
-         WHERE p.removed_at IS NULL`,
-      )
-      .all(),
-  ).pipe(
-    Effect.flatMap((result) => fileCountRows(result.results)),
-    Effect.map((rows) => new Map(rows.map((row) => [row.page, row.files]))),
-  )
+  attempt(() => listFileCounts.run(db)).pipe(Effect.map((rows) => new Map(rows.map((row) => [row.page, row.files]))))
 
 interface SlugComments {
   open: number

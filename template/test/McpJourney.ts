@@ -3,7 +3,7 @@
  * tests `/mcp`, per-agent `/mcp/<agentSlug>`, `mysi`-compatible 401/404 probes, and a full two-agent handoff loop
  * (`claude via Mira` posts research → `codex via Mira` reads feed & page, adds a comment, and publishes a linked follow-up).
  */
-import { expect } from 'bun:test'
+import { expect } from 'vitest'
 import { Schema } from 'effect'
 import { call, type Instance } from '../scripts/client.ts'
 import { CreatedAgentTokenResponse } from '../src/Model.ts'
