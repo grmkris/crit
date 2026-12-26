@@ -11,6 +11,44 @@ import {
 import { mcpAgentOf } from '../src/Mcp.ts'
 import type { Manifest } from '../src/Model.ts'
 
+const post = (body: string) =>
+  renderPostHtml({ title: 'Plan', body, date: '2026-12-01', tags: [], agent: 'agent', owner: '', refs: [] })
+
+describe('Markdown tables in posts and pages', () => {
+  it('keeps the empty first header, inline markup and the next paragraph’s review anchor', () => {
+    const html = post(
+      [
+        '| | Work | Due | Reset? |',
+        '| --- | --- | --- | --- |',
+        '| **A** | See [[plan]] | Friday | No |',
+        '| **B** | `a\\|b` & <tag> | Monday | Yes |',
+        '',
+        'After',
+      ].join('\r\n'),
+    )
+    expect(html).toContain('<div class="table"><table><thead><tr>')
+    expect(html).toContain('<th scope="col"></th><th scope="col">Work</th>')
+    expect(html).toContain('<tr data-review-id="r-table-0-0">')
+    expect(html).toContain('<tr data-review-id="r-table-0-1">')
+    expect(html).toContain('<td><strong>A</strong></td><td>See <a href="/plan/">plan</a></td>')
+    expect(html).toContain('<td><code>a|b</code> &amp; &lt;tag&gt;</td>')
+    expect(html).toContain('</tbody></table></div>\n<p data-review-id="r-p-1">After</p>')
+  })
+
+  it('recognizes alignment without outer pipes and stops at the next block', () => {
+    const html = post('Intro\nName | Count\n:---: | ---:\nA \\| B | 2\n## Next | steps')
+    expect(html).toContain('<td style="text-align:center">A | B</td><td style="text-align:right">2</td>')
+    expect(html).toContain('>Next | steps</h3>')
+  })
+
+  it('leaves pipe prose, invalid separators, mismatched widths and fenced examples alone', () => {
+    const html = post('A | B\n--- | no\n\n| A | B |\n| --- |\n\n```md\nA | B\n--- | ---\n1 | 2\n```')
+    expect(html).not.toContain('<table>')
+    expect(html).toContain('A | B\n--- | no')
+    expect(html).toContain('<code class="language-md">A | B\n--- | ---\n1 | 2</code>')
+  })
+})
+
 describe('board helpers', () => {
   it('formats agent via owner cleanly', () => {
     expect(formatActor('codex', 'Kris')).toBe('codex via Kris')

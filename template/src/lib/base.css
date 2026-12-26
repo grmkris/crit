@@ -81,7 +81,7 @@ pre.mermaid {
 pre.mermaid {
   white-space: normal;
 }
-/* Pages rendered from Markdown (scripts/markdown.ts). */
+/* Pages and posts rendered from Markdown. */
 .prose {
   max-width: 48rem;
 }
@@ -110,7 +110,7 @@ pre.mermaid {
 .prose th,
 .prose td {
   border: 1px solid var(--line);
-  padding: 0.35rem 0.6rem;
+  padding: 0.35rem clamp(0.35rem, 1.5vw, 0.6rem);
   vertical-align: top;
   text-align: left;
 }

@@ -270,11 +270,16 @@ const multiAgentHandoff = async (to: Instance) => {
   const followUp = await toolAt(codex.agent.mcpUrl, codex.token, 'page_publish', {
     slug: 'auth-fix-spike',
     title: 'Auth fix prototype',
-    markdown: 'Builds on [[auth-research]] with retry guard.',
+    markdown: 'Builds on [[auth-research]] with retry guard.\n\n| | Fix |\n| --- | --- |\n| **A** | Retry |',
     tags: ['auth'],
     refs: ['auth-research'],
   })
   expect(followUp).toContain('Published auth-fix-spike, version 1')
+  const rendered = await fetch(`${to.url}/api/pages/auth-fix-spike/files/index.html`, {
+    headers: { authorization: `Bearer ${codex.token}` },
+  })
+  expect(rendered.status).toBe(200)
+  expect(await rendered.text()).toContain('<td><strong>A</strong></td><td>Retry</td>')
 
   const updatedResearch = await toolAt(claude.agent.mcpUrl, claude.token, 'page_read', { slug: 'auth-research' })
   expect(updatedResearch).toContain('**Referenced by:** auth-fix-spike')

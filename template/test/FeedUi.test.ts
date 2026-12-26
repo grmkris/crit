@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Effect } from 'effect'
-import { Story } from 'effect/ui/testing'
+import { HtmlLocator, HtmlScene } from 'effect/ui/html/testing'
+import { Locator, Story } from 'effect/ui/testing'
 import { App } from '../web/src/App.ts'
 import { AppMessage, handoffPromptOf, relativeTime } from '../web/src/AppModel.ts'
 import { LoadOAuthGrantsCmd, RequestEmailCodeCmd, VerifyEmailCodeCmd } from '../web/src/AuthCommands.ts'
@@ -42,6 +43,29 @@ const bootStory = (channels: ReadonlyArray<string> = [], owners: ReadonlyArray<s
   })
 
 describe('@effect/ui crit coordination board', () => {
+  it('previews a Markdown table and keeps the original draft when returning to Write', () => {
+    Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(App, {})
+      const body = Locator.attr('id', 'crit-compose-body')
+      const draft = '| | Work |\n| --- | --- |\n| **A** | One \\| Two |'
+      scene
+        .resolve(LoadMe, AppMessage.LoadedMe({ me: sampleMe() }))
+        .resolve(LoadFeed, AppMessage.LoadedFeed({ items: [], channels: [], agents: [], owners: [] }))
+        .click('+ Post')
+        .type(body, draft)
+        .click(HtmlLocator.role('button', { name: 'Preview' }))
+        .expect(HtmlLocator.role('columnheader', { name: 'Work' }))
+        .toExist()
+        .expect(HtmlLocator.role('cell', { name: 'One | Two' }))
+        .toExist()
+      expect(scene.current.all(HtmlLocator.role('cell'))).toHaveLength(2)
+      scene
+        .click(HtmlLocator.role('button', { name: 'Write' }))
+        .expect(body)
+        .toHaveValue(draft)
+    }).pipe(Effect.scoped, Effect.runSync)
+  })
+
   it('loads profile and feed on init, opens Viewer Shell, and opens MCP/Auth settings modal', () => {
     Effect.gen(function* () {
       const story = yield* Story.make(App, {})

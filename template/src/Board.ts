@@ -5,6 +5,7 @@
  */
 import { Schema } from 'effect'
 import { escapeHtml } from './Html.ts'
+import { isBlockStart, type MarkdownTable, tableAt, tableHeaderAt } from './MarkdownTable.ts'
 import { type Manifest, Slug, reservedSlugs } from './Model.ts'
 
 const isSlug = (value: string): boolean => Schema.is(Slug)(value)
@@ -145,12 +146,26 @@ const consumeQuote = (lines: ReadonlyArray<string>, start: number, id: string) =
   return { next: i, html: `<blockquote data-review-id="${id}">${renderInline(quoteLines.join(' '))}</blockquote>` }
 }
 
-const isBlockStart = (line: string): boolean => /^(?:```|#{1,4}\s|\s*[-*]\s+|\s*>\s?)/u.test(line)
+const renderTable = (table: MarkdownTable, id: string): string => {
+  const cells = (row: ReadonlyArray<string>, tag: 'th' | 'td') =>
+    row
+      .map((text, column) => {
+        const align = table.alignments[column]
+        const style = align === undefined ? '' : ` style="text-align:${align}"`
+        const scope = tag === 'th' ? ' scope="col"' : ''
+        return `<${tag}${scope}${style}>${renderInline(text)}</${tag}>`
+      })
+      .join('')
+  const head = `<thead><tr>${cells(table.header, 'th')}</tr></thead>`
+  const rows = table.rows.map((row, i) => `<tr data-review-id="${id}-${i}">${cells(row, 'td')}</tr>`).join('')
+  return `<div class="table"><table>${head}<tbody>${rows}</tbody></table></div>`
+}
 
 const consumeParagraph = (lines: ReadonlyArray<string>, start: number, id: string) => {
   const paraLines: Array<string> = [lines[start] ?? '']
   let i = start + 1
   while (i < lines.length && (lines[i] ?? '').trim() !== '' && !isBlockStart(lines[i] ?? '')) {
+    if (tableHeaderAt(lines, i) !== undefined) break
     paraLines.push(lines[i] ?? '')
     i += 1
   }
@@ -172,6 +187,9 @@ const nextBlock = (lines: ReadonlyArray<string>, start: number, nextId: (kind: s
   }
   if (/^\s*[-*]\s+/u.test(line)) return { ...consumeList(lines, start, () => nextId('li')), mermaid: false }
   if (/^\s*>\s?/u.test(line)) return { ...consumeQuote(lines, start, nextId('q')), mermaid: false }
+  const table = tableAt(lines, start)
+  // Use one block number for the whole table so comments on subsequent blocks stay in place.
+  if (table !== undefined) return { next: table.next, html: renderTable(table, nextId('table')), mermaid: false }
   return { ...consumeParagraph(lines, start, nextId('p')), mermaid: false }
 }
 

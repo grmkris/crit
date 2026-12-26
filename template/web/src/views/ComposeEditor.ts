@@ -1,6 +1,7 @@
 /** Rich Markdown post composer modal: formatting toolbar, Write/Preview tabs, clipboard paste & file attachments. */
 import type { View } from 'effect/ui'
 import type { Html } from 'effect/ui/html'
+import { type MarkdownTable, tableAt } from '../../../src/MarkdownTable.ts'
 import { AppMessage, type AppModel, type ComposeAttachment, type ComposeFormatKind } from '../AppModel.ts'
 import { Button, TextArea, TextInput } from '../ui/primitives.ts'
 import { renderModalDialog } from './ModalShell.ts'
@@ -112,6 +113,33 @@ const consumePreviewList = (
   return { next: i, node: h.ul.class('flex flex-col gap-0.5 text-sm').children(...items) }
 }
 
+const renderPreviewTable = (
+  h: Html.H<AppMessage>,
+  table: MarkdownTable,
+  byPath: ReadonlyMap<string, ComposeAttachment>,
+) => {
+  const row = (cells: ReadonlyArray<string>, header: boolean) =>
+    h.tr.children(
+      ...cells.map((text, column) => {
+        const cell = header ? h.th.attr('scope', 'col').class('bg-muted/50 font-semibold') : h.td
+        return cell
+          .class('border border-border px-2 py-1 align-top')
+          .style({ textAlign: table.alignments[column] ?? 'left' })
+          .children(...renderInlinePreview(h, text, byPath))
+      }),
+    )
+  return h.div
+    .class('shrink-0 overflow-x-auto')
+    .children(
+      h.table
+        .class('w-full border-collapse text-sm')
+        .children(
+          h.thead.children(row(table.header, true)),
+          h.tbody.children(...table.rows.map((cells) => row(cells, false))),
+        ),
+    )
+}
+
 const nextPreviewBlock = (
   h: Html.H<AppMessage>,
   lines: ReadonlyArray<string>,
@@ -139,6 +167,8 @@ const nextPreviewBlock = (
         .children(...renderInlinePreview(h, text, byPath)),
     }
   }
+  const table = tableAt(lines, start)
+  if (table !== undefined) return { next: table.next, node: renderPreviewTable(h, table, byPath) }
   return {
     next: start + 1,
     node: h.p.class('text-sm leading-relaxed text-foreground').children(...renderInlinePreview(h, line, byPath)),
