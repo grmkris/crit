@@ -9,7 +9,7 @@
  */
 import * as Cloudflare from '@alchemy.run/cloudflare'
 import * as Alchemy from 'alchemy'
-import type { SiteConfig } from '../../template/crit.config.ts'
+import type { SiteConfig } from '../../template/settings.ts'
 import { resources } from '../../template/stack.ts'
 import { demoEnv } from './env.ts'
 

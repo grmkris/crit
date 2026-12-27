@@ -5,7 +5,7 @@
  */
 import * as Cloudflare from '@alchemy.run/cloudflare'
 import * as Alchemy from 'alchemy'
-import { site } from './crit.config.ts'
+import { site } from './project.ts'
 import { resources } from './stack.ts'
 
 export default Alchemy.Stack(

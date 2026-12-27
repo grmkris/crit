@@ -4,7 +4,7 @@
  * publishes without ever holding the Cloudflare account's token.
  */
 import { Data, Option, Schema } from 'effect'
-import { site } from '../crit.config.ts'
+import { site } from '../project.ts'
 import { ErrorBody, Slug } from '../src/Model.ts'
 import { parseArgs } from './args.ts'
 import { readSecrets } from './secrets.ts'

@@ -13,7 +13,7 @@ import { Config, Effect, Option } from 'effect'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { SiteConfig } from './crit.config.ts'
+import type { SiteConfig } from './settings.ts'
 import { joinTeam, type Team } from './team.ts'
 
 /** Paths relative to the working directory, so state does not record one machine's absolute paths. */

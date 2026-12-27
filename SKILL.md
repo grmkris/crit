@@ -18,7 +18,7 @@ optional R2 bucket (`storage: 'r2' | 'd1'`), and Cloudflare Email Sending (`SEND
   (Code Mode).
 
 Pages are published by upload, never by deploy. There is no package to install or upgrade: copy `template/`, fill in
-one config file, deploy once.
+one config file, deploy once. A project can also [keep only its settings](#or-keep-only-your-settings).
 
 ## Before you start
 
@@ -66,7 +66,7 @@ The host sits one level below the zone (`team.example.com`), so Cloudflare's fre
      `storage !== 'd1'`), **Email Sending** (bound automatically by Alchemy), and **Secrets Store Write** (for crit's
      `<name>-state` store); and on the zone, for a custom domain: **Workers Routes Write**, **DNS Write**, and **Zone Read**.
 
-3. **Fill in `crit.config.ts`.** Every value is explained there. `name` names the Worker, the database, the bucket
+3. **Fill in `crit.config.ts`.** `settings.ts` explains every value. `name` names the Worker, the database, the bucket
    and the state store, and never changes after a deploy.
 4. **Put the secrets in two mode-600 files outside Git**, at the paths the config names. A relative path is taken
    from crit's own folder, whose `.gitignore` keeps `.local/` out; `~/…` keeps them outside the repository:
@@ -118,6 +118,20 @@ The host sits one level below the zone (`team.example.com`), so Cloudflare's fre
 Connect agents either via **zero-secret OAuth 2.1** (`https://<host>/mcp`) or by minting a dedicated per-agent endpoint
 (`bun run token mint codex --owner you@example.com` or via the UI's **⚡ MCP & Passkeys** modal) at
 `https://<host>/mcp/<agent>`.
+
+## Or keep only your settings
+
+A project does not have to copy the code. It can keep a folder with its own `crit.config.ts` and `pages/`, and run crit
+from a checkout of this repository with `CRIT_PROJECT` naming that folder:
+
+```sh
+CRIT_PROJECT="$PWD/ops/crit" bun run --cwd <path to crit>/template publish my-page
+```
+
+`template/settings.ts` checks the file on every command, so a missing or misspelled value fails before anything is
+deployed. Relative paths, in the settings and on the command line, are taken from the project's folder. A page's
+`../../web/src/…` imports and its packages come from this checkout. Fixes are made here once; the project only records
+which commit it deploys.
 
 ## Rules crit relies on
 

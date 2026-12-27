@@ -12,6 +12,7 @@ export default {
     template: {
       entry: [
         'alchemy.run.ts',
+        'crit.config.ts',
         'reylo-source.ts',
         'src/Worker.ts',
         'web/src/entry.ts',

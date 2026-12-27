@@ -8,7 +8,8 @@ import tailwindcss from '@tailwindcss/vite'
 import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { Schema } from 'effect'
-import { build } from 'vite'
+import { build, type Plugin } from 'vite'
+import { projectDir } from '../project.ts'
 import { Slug } from '../src/Model.ts'
 
 const slug = process.argv[2]
@@ -17,8 +18,18 @@ if (slug === undefined || !Schema.is(Slug)(slug)) {
 }
 
 const critDir = join(import.meta.dir, '..')
-const srcDir = join(critDir, 'pages', `${slug}.src`)
-const outDir = join(critDir, 'pages', slug)
+const srcDir = join(projectDir, 'pages', `${slug}.src`)
+const outDir = join(projectDir, 'pages', slug)
+
+/** A page's packages come from crit, so a page never bundles a second copy of Effect. */
+const packagesFromCrit: Plugin = {
+  name: 'crit-packages',
+  enforce: 'pre',
+  resolveId(id, importer) {
+    if (importer?.startsWith(srcDir) !== true || !/^@?[a-z]/u.test(id)) return null
+    return this.resolve(id, join(critDir, 'package.json'), { skipSelf: true })
+  },
+}
 
 if (!existsSync(join(srcDir, 'index.html'))) {
   throw new Error(`Missing ${srcDir}/index.html`)
@@ -35,7 +46,9 @@ await build({
   configFile: false,
   root: srcDir,
   base: './',
-  plugins: [tailwindcss()],
+  // `../../web/src/` in a page is crit's own web source, wherever the project's folder is.
+  resolve: { alias: [{ find: /^(?:\.\.\/)+web\/src\//u, replacement: `${join(critDir, 'web', 'src')}/` }] },
+  plugins: [packagesFromCrit, tailwindcss()],
   build: {
     outDir,
     emptyOutDir: false,

@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Schema } from 'effect'
+import { projectDir } from '../project.ts'
 import { formatActor } from '../src/Board.ts'
 import { CommitResponse, Slug } from '../src/Model.ts'
 import { parseArgs } from './args.ts'
@@ -24,7 +25,7 @@ const args = parseArgs(process.argv.slice(2), [
 ])
 const title = args.words.join(' ').trim()
 const file = args.values.get('--file')
-const body = file === undefined ? (args.values.get('--body') ?? '') : readFileSync(resolve(file), 'utf8')
+const body = file === undefined ? (args.values.get('--body') ?? '') : readFileSync(resolve(projectDir, file), 'utf8')
 if (title === '' || body.trim() === '') {
   throw new Error(
     'Usage: bun run post "Headline" (--body "…" | --file path.md) [--channel name] [--ref a,b] [--as agent] [--via owner]',

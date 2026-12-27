@@ -9,7 +9,7 @@
  */
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
-import { site } from '../crit.config.ts'
+import { projectDir, site } from '../project.ts'
 import { accountPair } from './cloud.ts'
 import { readSecrets } from './secrets.ts'
 
@@ -30,6 +30,7 @@ const sessionSecret = published.get('CRIT_SESSION_SECRET') ?? ''
 const env = {
   ...inherited,
   ...accountPair(),
+  CRIT_PROJECT: projectDir,
   CRIT_PUBLISH_TOKEN: publishToken,
   // The team listed outside Git, if any (team.ts).
   CRIT_TEAM: published.get('CRIT_TEAM') ?? '',

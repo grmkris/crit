@@ -255,7 +255,7 @@ only for that page.
     and Vitest units (including `effect/ui/testing` `Story` tests).
 - The template has no type assertions, uses `Data.TaggedError` for failures, and keeps `console` to `scripts/`. Every
   dependency is a `devDependency`: nothing is installed at run time, the Worker is bundled.
-- **Secret files:** a relative path in `crit.config.ts` is taken from crit's own folder, whose `.gitignore` keeps
+- **Secret files:** a relative path in `crit.config.ts` is taken from the folder that holds it, whose `.gitignore` keeps
   `.local/` out of Git. In a worktree the main checkout's copy is used.
 - Unit tests run in vitest (`template/test/*.test.ts`), from any folder. Two of them need Bun on the PATH
   (`test/Built.test.ts`: the committed page script is a fresh build, and a real Markdown render). The journey (`template/test/Journey.native.test.ts`) runs the

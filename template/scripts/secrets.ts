@@ -1,26 +1,27 @@
 /**
- * Reads `KEY=value` lines from a mode-600 file that stays outside Git. A relative path is taken from crit's own folder
- * (the one that holds crit.config.ts), whose `.gitignore` keeps `.local` out of Git: this checkout's, or in a worktree
- * (which has no copy) the same folder of the main checkout. `~/` is the home folder; an absolute path is used as it is.
+ * Reads `KEY=value` lines from a mode-600 file that stays outside Git. A relative path is taken from the project's
+ * folder (the one that holds crit.config.ts), whose `.gitignore` keeps `.local` out of Git: this checkout's, or in a
+ * worktree (which has no copy) the same folder of the main checkout. `~/` is the home folder; an absolute path is used
+ * as it is.
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { projectDir } from '../project.ts'
 
-const app = join(import.meta.dirname, '..')
-const git = (...args: string[]) => spawnSync('git', args, { cwd: app, encoding: 'utf8' }).stdout.trim()
+const git = (...args: string[]) => spawnSync('git', args, { cwd: projectDir, encoding: 'utf8' }).stdout.trim()
 
 export const secretFile = (path: string): string => {
   if (path.startsWith('~/')) return join(homedir(), path.slice(2))
   if (isAbsolute(path)) return path
-  const own = join(app, path)
+  const own = join(projectDir, path)
   if (existsSync(own)) return own
   const repo = git('rev-parse', '--show-toplevel')
   if (repo === '') return own
   // The main checkout, from a worktree; the checkout itself otherwise.
   const main = dirname(resolve(repo, git('rev-parse', '--git-common-dir')))
-  return join(main, relative(repo, app), path)
+  return join(main, relative(repo, projectDir), path)
 }
 
 /** The file's values, or an empty map when it does not exist. A file other people can read is refused. */

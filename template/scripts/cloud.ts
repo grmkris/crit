@@ -2,7 +2,7 @@
  * The Cloudflare account pair for `deploy`, from the mode-600 file `site.credentials` names. It refuses a file for
  * another account, so a deploy can never land in the wrong one.
  */
-import { site } from '../crit.config.ts'
+import { site } from '../project.ts'
 import { readSecrets, secretFile } from './secrets.ts'
 
 export const accountPair = (): Readonly<Record<'CLOUDFLARE_API_TOKEN' | 'CLOUDFLARE_ACCOUNT_ID', string>> => {
