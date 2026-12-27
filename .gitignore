@@ -4,5 +4,5 @@ dist/
 .wrangler/
 *.env
 .dev.vars
-references/
+/references/
 .local/
