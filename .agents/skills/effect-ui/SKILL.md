@@ -5,7 +5,7 @@ description: Build, style, debug, and test Effect UI (effect/ui, effect/ui/html,
 
 # Effect UI in `crit`
 
-`effect/ui` (built directly into `effect@4.2.1`) is a Layer-composed Elm Architecture frontend library where every Component is a self-contained program with Schema-typed `props`, `model`, `message`, and optional `events`.
+`effect/ui` (built directly into `effect@4.2.2`) is a Layer-composed Elm Architecture frontend library where every Component is a self-contained program with Schema-typed `props`, `model`, `message`, and optional `events`.
 
 ## Read first
 

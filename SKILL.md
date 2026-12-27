@@ -24,10 +24,10 @@ one config file, deploy once.
 
 The project needs:
 
-- a Cloudflare account you can deploy to, and Bun 1.4.5 or later;
-- stack aligned with Postbox: Alchemy v2 (`2.0.0-beta.88`), Effect 4.2.1 (`@effect/ui` + `@effect/ui-kit` +
-  `@effect/sql-d1`), `@yielded/auth` (`0.1.0-beta.50` + CIMD patch), Drizzle ORM (`1.0.0-rc.6`), `@simplewebauthn/*`,
-  Vite 8.4.1, Tailwind v4, and `pele` (`1.13.0`). Use the project's own catalog pins where matching.
+- a Cloudflare account you can deploy to, and Bun 1.5.0 or later;
+- stack aligned with Postbox: Alchemy v2 (`2.0.0-beta.88`), Effect 4.2.2 (`@effect/ui` + `@effect/ui-kit` +
+  `@effect/sql-d1`), `@yielded/auth` (`0.1.0-beta.52` + CIMD patch), Drizzle ORM (`1.0.0-rc.6`), `@simplewebauthn/*`,
+  Vite 8.4.6, Tailwind v4, and `pele` (`1.13.0`). Use the project's own catalog pins where matching.
 
 Ask the owner four things:
 
@@ -55,7 +55,7 @@ The host sits one level below the zone (`team.example.com`), so Cloudflare's fre
    mkdir -p apps/crit && git -C <path to crit> archive HEAD:template | tar -x -C apps/crit
    ```
 
-   Also ensure the `@yielded/auth` CIMD patch (`patches/@yielded%2Fauth@0.1.0-beta.50.patch`) is wired in `patchedDependencies`
+   Also ensure the `@yielded/auth` CIMD patch (`patches/@yielded%2Fauth@0.1.0-beta.52.patch`) is wired in `patchedDependencies`
    (either at the workspace root or inside `apps/crit/package.json` if standalone). In a Bun workspace, change
    `package.json`'s name to the project's scope and use `catalog:` where the project pins the same packages.
 
