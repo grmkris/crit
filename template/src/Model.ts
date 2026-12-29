@@ -51,7 +51,8 @@ export const OAuthGrantsResponse = Schema.Struct({
 })
 export const Sha256 = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u))
 
-export const maxFileBytes = 25 * 1024 * 1024
+/** R2 accepts a streamed request. The chunked D1 writer must hold the file in Worker memory. */
+export const maxFileBytes = (storage: 'd1' | 'r2' = 'r2'): number => (storage === 'd1' ? 25 * 1024 * 1024 : 100_000_000)
 export const maxPageBytes = 500 * 1024 * 1024
 export const maxFiles = 2000
 
@@ -65,7 +66,7 @@ const FilePath = Schema.String.check(
 export const ManifestEntry = Schema.Struct({
   path: FilePath,
   sha256: Sha256,
-  size: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(maxFileBytes)),
+  size: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(maxFileBytes('r2'))),
   contentType: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
 })
 export type ManifestEntry = typeof ManifestEntry.Type

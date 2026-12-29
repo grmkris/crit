@@ -15,6 +15,7 @@ export default {
         'crit.config.ts',
         'reylo-source.ts',
         'src/Worker.ts',
+        'test/StorageWorker.ts',
         'web/src/entry.ts',
         'pages/_template.src/entry.ts',
         'client/comments.ts',

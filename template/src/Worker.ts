@@ -286,7 +286,7 @@ const route = Effect.fn('crit.route')(function* (request: Request, env: Env) {
 })
 
 export default {
-  fetch: (request, env) =>
+  fetch: (request: Request, env) =>
     Effect.runPromise(
       route(request, env).pipe(
         Effect.catchTag('Refused', (failure) => Effect.succeed(problem(failure))),

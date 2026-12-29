@@ -47,6 +47,8 @@ const readSpaIndexHtml = (skipAssets: boolean): string | undefined => {
 }
 
 export interface DevOptions {
+  /** Local journey only. Run requests against D1 and R2 in the same fixture database. */
+  readonly storageJourney?: boolean
   /** Tests only: how long the clean-up leaves an unused file alone (24 hours when deployed). */
   readonly blobGraceHours?: number
   /** Tests only: omit static UI assets when testing headless Worker routes without `web/dist`. */
@@ -92,7 +94,7 @@ export const resources = (site: SiteConfig, dev: DevOptions = {}) =>
       source: {
         provider: new URL('./reylo-source.ts', import.meta.url).href,
         devMode: 'bundle' as const,
-        options: { main: fromHere('./src/Worker.ts') },
+        options: { main: fromHere(isDev && dev.storageJourney ? './test/StorageWorker.ts' : './src/Worker.ts') },
       },
       compatibility: compatibilityFor(isDev),
       ...assetsConfigFor(dev.skipAssets === true),

@@ -22,6 +22,7 @@ import { refusal, status } from './Calls.ts'
 import { afterRemoval, commenting, onPublicPage, type Seat, viewOnly } from './CommentsJourney.ts'
 import { hygiene } from './HygieneJourney.ts'
 import { overMcp } from './McpJourney.ts'
+import { storageJourney } from './StorageJourney.ts'
 
 const publishToken = `${randomToken()}${randomToken()}`
 process.env['CRIT_PUBLISH_TOKEN'] = publishToken
@@ -46,7 +47,7 @@ const site: SiteConfig = {
 const Stack = Alchemy.Stack(
   'CritNative',
   { providers: Cloudflare.providers(), state: Alchemy.localState() },
-  resources(site),
+  resources(site, { storageJourney: true }),
 )
 
 const { test, beforeAll, afterAll, deploy, destroy } = Test.make({
@@ -458,6 +459,7 @@ test(
       await oneLink(to)
       await overMcp(to)
       await ending(to, member, link, guest)
+      await storageJourney(to, member)
     })
   }),
   { timeout: 180_000 },

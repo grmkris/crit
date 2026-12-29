@@ -3,6 +3,7 @@ import { contentTypeOf } from '../src/ContentType.ts'
 import { parseArgs } from '../scripts/args.ts'
 import { check, type PageFile } from '../scripts/guards.ts'
 import { deniedPath, flagsOf, looksLikeText, secretsIn } from '../src/Guards.ts'
+import { maxFileBytes } from '../src/Model.ts'
 import { amountOf } from '../src/Time.ts'
 import { isToken, randomToken, sha256Hex, tokenHash } from '../src/Crypto.ts'
 
@@ -55,6 +56,21 @@ describe('secrets inside files', () => {
 })
 
 describe('the whole page', () => {
+  it('accepts a single Android package up to the exact storage limit', () => {
+    const bytes = new Uint8Array(100_000_001)
+    const apk = (size: number) => [{ ...file('release.APK', ''), bytes: bytes.subarray(0, size) }]
+    const d1 = { storage: 'd1', allowSecrets: false } satisfies Parameters<typeof check>[1]
+    expect(contentTypeOf('release.APK')).toBe('application/vnd.android.package-archive')
+    expect(maxFileBytes('d1')).toBe(25 * 1024 * 1024)
+    expect(maxFileBytes('r2')).toBe(100_000_000)
+    expect(check(apk(maxFileBytes('d1')), d1)).toEqual([])
+    expect(check(apk(maxFileBytes('d1') + 1), d1)).toEqual(['release.APK: larger than 25 MiB on D1'])
+    expect(check(apk(96_857_126), { storage: 'r2', allowSecrets: false })).toEqual([])
+    expect(check(apk(100_000_000))).toEqual([])
+    expect(check(apk(100_000_001), { storage: 'r2', allowSecrets: true })).toEqual([
+      'release.APK: larger than 100 MB on R2',
+    ])
+  })
   it('passes a clean page and reports every problem of a bad one', () => {
     expect(check([file('index.html', '<h1>Fine</h1>')])).toEqual([])
     expect(check([])).toEqual(['the page folder is empty'])

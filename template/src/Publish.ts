@@ -41,24 +41,27 @@ import {
 import { afterDays, amountOf, nowIso } from './Time.ts'
 
 const decodeRequest = Schema.decodeUnknownOption(PublishRequest)
+const uploadLimit = (env: Env) => maxFileBytes(env.BLOBS === undefined ? 'd1' : 'r2')
 
 /**
  * What a publish must be before anything else is looked at: a name that is not one of crit's own addresses, no
  * repeated path, no denied path, within the size.
  */
-const checked = (page: string, manifest: Manifest) => {
+const checked = (env: Env, page: string, manifest: Manifest) => {
   if (reservedSlugs.includes(page)) return refuse(422, 'reserved_name', reservedSlugs.join(', '))
   const paths = new Set(manifest.map((entry) => entry.path))
   if (paths.size !== manifest.length) return refuse(400, 'duplicate_path')
   const denied = manifest.filter((entry) => deniedPath(entry.path)).map((entry) => entry.path)
   if (denied.length > 0) return refuse(422, 'denied_path', denied.slice(0, 20).join(', '))
+  const limit = uploadLimit(env)
+  if (manifest.some((entry) => entry.size > limit)) return refuse(413, 'file_too_large')
   const total = manifest.reduce((sum, entry) => sum + entry.size, 0)
   return total > maxPageBytes ? refuse(413, 'page_too_large') : Effect.void
 }
 
 export const plan = Effect.fn('crit.publish.plan')(function* (request: Request, env: Env) {
   const body = yield* bodyOf(request, decodeRequest, 'invalid_manifest')
-  yield* checked(body.page, body.manifest)
+  yield* checked(env, body.page, body.manifest)
   const hashes = body.manifest.map((entry) => entry.sha256)
   return json({ missing: yield* missingBlobs(env.DB, hashes, yield* nowIso) })
 })
@@ -69,6 +72,7 @@ export const storeBytes = Effect.fn('crit.publish.bytes')(function* (
   sha: string,
   bytes: Uint8Array<ArrayBuffer>,
 ) {
+  if (bytes.byteLength > uploadLimit(env)) return yield* refuse(413, 'file_too_large')
   const flags = flagsOf(bytes)
   const size = yield* writeBlob(env, sha, bytes)
   yield* recordBlob(env.DB, sha, size, yield* nowIso, flags.length === 0 ? null : flags.join(', '))
@@ -78,7 +82,7 @@ export const putBlob = Effect.fn('crit.publish.blob')(function* (request: Reques
   if (!Schema.is(Sha256)(sha)) return yield* refuse(400, 'invalid_sha256')
   const length = Number(request.headers.get('content-length') ?? Number.NaN)
   if (!Number.isInteger(length) || length < 0) return yield* refuse(411, 'length_required')
-  if (length > maxFileBytes) return yield* refuse(413, 'file_too_large')
+  if (length > uploadLimit(env)) return yield* refuse(413, 'file_too_large')
   if (length <= scanBytes) {
     // Small enough to hold: it is read once for secrets on its way to storage.
     yield* storeBytes(env, sha, new Uint8Array(yield* attempt(() => request.arrayBuffer())))
@@ -148,7 +152,7 @@ export const commitVersion = Effect.fn('crit.publish.version')(function* (
   key: string,
   principal?: AgentPrincipal,
 ) {
-  yield* checked(input.page, input.manifest)
+  yield* checked(env, input.page, input.manifest)
   if (input.visibility === 'public' && principal !== undefined) yield* requireScope(principal, 'share')
   if (input.visibility === 'public' && env.PUBLIC_PAGES !== 'on') return yield* refuse(422, 'public_pages_off')
   const replay = yield* replayOf(env, input.page, key)

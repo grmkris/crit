@@ -15,11 +15,14 @@ export interface PageFile {
 export interface CheckOptions {
   /** The person said to publish although a file looks like it holds a secret (`publish --allow-secrets`). */
   readonly allowSecrets: boolean
+  readonly storage?: 'd1' | 'r2'
 }
 
 const fileProblems = (file: PageFile, options: CheckOptions): ReadonlyArray<string> => [
   ...(deniedPath(file.path) ? [`${file.path}: this kind of file is never published`] : []),
-  ...(file.bytes.byteLength > maxFileBytes ? [`${file.path}: larger than 25 MiB`] : []),
+  ...(file.bytes.byteLength > maxFileBytes(options.storage)
+    ? [`${file.path}: larger than ${options.storage === 'd1' ? '25 MiB on D1' : '100 MB on R2'}`]
+    : []),
   ...(options.allowSecrets ? [] : flagsOf(file.bytes).map((name) => `${file.path}: looks like it holds a ${name}`)),
 ]
 

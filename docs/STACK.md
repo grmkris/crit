@@ -74,20 +74,28 @@ the publish token is never ambient, so no page script reaches the agents' API.
     (`team` or `public`), whether the page is kept, and when it expires;
   - `versions`: one manifest (path, sha256, size, content type per file) per publish, and whether the publish was
     told to go ahead although a file was flagged; the last five per page are kept;
-  - `blobs`: what R2 holds, so "which files are missing" is one statement; what each text file looked like it held
+  - `blob_chunks`: 512 KiB chunks of files uploaded while the site used `storage: 'd1'`;
+  - `blobs`: the page file catalog across both backends, so "which files are missing" is one statement; what each text file looked like it held
     when it was uploaded; and when a publish last named it;
   - `links`: share links, stored only as the token's hash, each with a public id (to revoke that one link) and
     an optional end;
   - `comments` (`0002_comments.sql`, `src/CommentStore.ts`): one row per comment, flat, each reply naming the comment
     it answers.
 
+When switching to `storage: 'r2'`, keep the site's D1 database and private bucket. The Worker writes new files to
+R2 and reads from D1 when the requested R2 object is absent. R2 errors still surface. Existing page URLs, links,
+byte ranges and team-only comment attachments keep working during the copy. Enabling R2 does not move or delete
+the old bytes. Copy each distinct hash in `blob_chunks` to `blobs/<sha256>` in chunk order, verifying the hash.
+Include comment screenshots, which may have no entry in `blobs`. Keep D1 chunks intact and keep the R2 binding
+on rollback if the site has received new files since the switch.
+
 ## Publishing
 
 Three calls, behind one bearer token (the `PUBLISH_TOKEN` secret):
 
 1. `POST /api/publish/plan` answers which hashes are missing.
-2. `PUT /api/blobs/<sha256>` sends each missing file to R2. R2 checks the body against the hash and refuses a
-   mismatch.
+2. `PUT /api/blobs/<sha256>` sends each missing file. R2 checks the body against the hash. On D1-only sites
+   the Worker verifies the hash in memory before writing chunks.
 3. `POST /api/publish/commit` writes one version and moves the page's head, under an `Idempotency-Key`. It may
    name the page's visibility.
 
@@ -104,10 +112,12 @@ The rules are in `src/Guards.ts`, and they are applied twice.
 - **By the script, before anything leaves the machine** (`scripts/guards.ts`): files that are never published
   (`.env*`, `*.env`, `.git/`, `.wrangler/`, `.alchemy/`, `.dev.vars`, private keys, `.pem`, `.key`, `.p12`, `.pfx`,
   databases), text that looks like a secret (cloud and API keys, tokens, private keys, crit share links) in any file
-  whose bytes are text, and the sizes: 25 MiB a file, 500 MiB and 2,000 files a page. `node_modules` is skipped.
+  whose bytes are text up to 5 MiB, and the sizes. R2 allows up to 100 MB (100,000,000 bytes) per file and
+  D1 allows up to 25 MiB. Both allow 500 MiB and 2,000 files per page. `node_modules` is skipped.
 - **By the Worker, whatever the caller did** (`src/Publish.ts`): a file of up to 5 MiB is read for secrets once, at
   upload, and what it looks like it holds is kept with the file. A commit refuses a denied path (422 `denied_path`)
-  and a flagged file (422 `secrets_found`, naming the file and the kind). Larger files are streamed and not read.
+  and a flagged file (422 `secrets_found`, naming the file and the kind). Larger uploads stream directly to R2.
+  Review files larger than 5 MiB for secrets yourself before publishing.
 - **The override** is `publish --allow-secrets` (`allowSecrets` in the commit). It lets flagged files through, never
   denied paths, and the version records that it was used.
 

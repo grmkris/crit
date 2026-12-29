@@ -14,7 +14,7 @@
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { Schema } from 'effect'
-import { projectDir } from '../project.ts'
+import { projectDir, site } from '../project.ts'
 import { parseTags } from '../src/Meta.ts'
 import { Slug } from '../src/Model.ts'
 import { parseArgs } from './args.ts'
@@ -54,7 +54,7 @@ const publishOne = async (slug: string): Promise<void> => {
   const target = from === undefined ? join(pagesDir, slug) : resolve(projectDir, from)
   if (!existsSync(target)) throw new Error(from === undefined ? `No folder pages/${slug}/` : `Nothing at ${target}`)
   const files = pageFilesOf(target, { today, tags })
-  const problems = check(files, { allowSecrets })
+  const problems = check(files, { allowSecrets, storage: site.storage ?? 'r2' })
   if (problems.length > 0) throw new Error(`${slug} was not published:\n  ${problems.join('\n  ')}`)
   const result = await publish(to, slug, files, {
     allowSecrets,

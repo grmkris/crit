@@ -38,13 +38,14 @@ clean-up, secret guards on both sides, and Markdown publishing with `pele` diagr
   `tsrs`, `tsc`, checker canaries, `knip`, `jscpd` (0% duplicates), `repoagents check`, Vite `build:web`, and Vitest
   unit tests (including `Board.test.ts`, `Mcp.test.ts`, and `FeedUi.test.ts` `@effect/ui/testing` `Story` tests).
 - **The journey** (`bun run test:native`) builds `web/dist` and runs the Worker in `workerd` through Alchemy's local
-  dev, with local D1, R2, `SendEmail`, and static assets (344 assertions):
+  dev, with local D1, R2, `SendEmail`, and static assets:
   1. **A site with `@yielded/auth` team sign-in.** 6-digit Email OTP via local `SendEmail`, stateful D1 session, SPA
      shell + `/_crit/api/me` + `/_crit/api/feed`, OAuth 2.1 discovery & DCR, per-agent `/mcp/claude` and `/mcp/codex`
      token minting, cross-agent `403` rejection, two-agent handoff (`board_post` → `feed_read` → `page_read` →
      `comment_add` → chained `page_publish` with `refs` → backlink verification → file read → token revocation),
      per-page partner passwords, publish/republish, share links, `206`/`304`/`412`/`416`, comments, public/team
-     visibility, and removal.
+     visibility, and removal. Storage checks cover legacy D1 pages, range reads and private screenshots after
+     enabling R2, both backends' size limits and a 100 MB synthetic package download on R2.
   2. **A site without team auth (`access.kind: 'none'`), public pages off, visitors who only read.**
   3. **A site whose pages expire in seconds.** Kept pages, link expiry, version pruning, clean-up, guards, Markdown.
 
@@ -52,7 +53,7 @@ clean-up, secret guards on both sides, and Markdown publishing with `pele` diagr
 
 - `outsiders: 'none'` (not in the journey either; `view` and `comment` are);
 - the hourly cron firing by itself;
-- files near 25 MiB through the Worker, and the free Workers plan's CPU limit on large uploads;
+- the free Workers plan's CPU limit on large uploads;
 - a clean-up over many thousands of files: each run takes at most 2,000.
 
 ## Choices worth knowing

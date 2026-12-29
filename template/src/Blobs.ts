@@ -90,7 +90,8 @@ export const readBlobBody = Effect.fn('crit.blobs.readBody')(function* (
     const key = `blobs/${sha}`
     const blobs = env.BLOBS
     const obj = yield* attempt(() => (range === undefined ? blobs.get(key) : blobs.get(key, { range })))
-    return obj === null ? undefined : obj.body
+    // A site can enable R2 before it has copied older D1 pages and comment attachments.
+    if (obj !== null) return obj.body
   }
   return yield* readD1Range(env.DB, sha, range)
 })
@@ -99,7 +100,7 @@ export const readBlobText = Effect.fn('crit.blobs.readText')(function* (env: Env
   if (env.BLOBS !== undefined) {
     const blobs = env.BLOBS
     const obj = yield* attempt(() => blobs.get(`blobs/${sha}`, { range: { offset: 0, length: maxBytes } }))
-    return obj === null ? '' : yield* attempt(() => obj.text())
+    if (obj !== null) return yield* attempt(() => obj.text())
   }
   const bytes = yield* readD1Range(env.DB, sha, { offset: 0, length: maxBytes })
   return bytes === undefined ? '' : new TextDecoder().decode(bytes)

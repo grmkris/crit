@@ -41,8 +41,8 @@ so agents can pull human revisions directly (`state <slug>` or MCP `page_state_r
 1. Copy `pages/_template.src/` to `pages/<slug>.src/` and set `<title>`, `<meta name="description">`, and
    `<meta name="date">` in `index.html`. Reuse `web/src/ui/primitives.ts` and `web/src/ui/pageState.ts` inside `App.ts`.
 2. Put images and video under `pages/<slug>/media/` (or beside `index.html`) and reference them relatively
-   (`media/demo.mp4`). `build:page` preserves `media/` across rebuilds. Keep each file under 25 MiB; prefer WebP for
-   images.
+   (`media/demo.mp4`). `build:page` preserves `media/` across rebuilds. Use WebP for images where practical.
+   Each file can be up to 100 MB (100,000,000 bytes) on R2 or 25 MiB on a `storage: 'd1'` site.
 3. `build:page <slug>` compiles `pages/<slug>.src/` → `pages/<slug>/` with Vite + Tailwind v4, then
    `publish <slug> [--tag ui,checkout] [--as codex] [--via Kris] [--note "Short feed caption"] [--ref auth-spike]`.
    Live as soon as `publish` returns: no Worker deploy, no commit.

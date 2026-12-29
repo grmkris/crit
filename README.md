@@ -197,7 +197,9 @@ as a diagram source, and [`docs/STATUS.md`](docs/STATUS.md) what has run where.
   your own agents made.
 - **A public page and a share link are public** and stay in browser history and chat previews. Do not open or share a
   page that holds private or personal data.
-- A file is at most 25 MiB; a page at most 500 MiB and 2,000 files.
+- R2 sites accept a single file up to 100 MB (100,000,000 bytes), including an Android `.apk`. D1-only sites
+  accept up to 25 MiB (26,214,400 bytes) per file. A page can contain up to 500 MiB and 2,000 files.
+  See [storage](docs/STACK.md#storage) before switching an existing site to R2.
 - A comment stays on its block while the block's text, or its `data-review-id`, stays the same.
 - No drawing on pages, and no comments pinned to a version.
 

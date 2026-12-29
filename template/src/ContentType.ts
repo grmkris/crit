@@ -24,6 +24,7 @@ const types: Readonly<Record<string, string>> = {
   mp3: 'audio/mpeg',
   wav: 'audio/wav',
   pdf: 'application/pdf',
+  apk: 'application/vnd.android.package-archive',
   woff: 'font/woff',
   woff2: 'font/woff2',
   ttf: 'font/ttf',
